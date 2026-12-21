@@ -1,0 +1,585 @@
+plugins {
+    id 'com.android.application'
+}
+
+// 产物命名跟产品名走：AllIn-release.apk / AllIn-debug.apk
+base {
+    archivesName = 'AllIn'
+}
+
+android {
+    namespace 'com.gaeul.allin'
+    compileSdk 37
+
+    defaultConfig {
+        applicationId 'com.gaeul.allin'
+        minSdk 24
+        targetSdk 34
+        versionCode 293
+        versionName '1.3.4-test-hotfix'
+        testInstrumentationRunner 'com.gaeul.allin.RepairInstrumentation'
+    }
+
+    signingConfigs {
+        release {
+            // 密钥不进仓库：优先环境变量，其次构建机本地路径
+            // 用法（电脑端）：
+            //   ALLIN_KEYSTORE=/path/to/gaeul.keystore
+            //   ALLIN_KEYSTORE_PASS=口令
+            // （默认别名为 gaeul，可用 ALLIN_KEY_ALIAS 覆盖）
+            storeFile file(System.getenv('ALLIN_KEYSTORE')
+                    ?: '/workspace/tools/gaeul.keystore')
+            storePassword System.getenv('ALLIN_KEYSTORE_PASS') ?: ''
+            keyAlias System.getenv('ALLIN_KEY_ALIAS') ?: 'gaeul'
+            keyPassword System.getenv('ALLIN_KEY_PASS')
+                    ?: System.getenv('ALLIN_KEYSTORE_PASS') ?: ''
+            // v3 签名支持密钥轮换
+            enableV3Signing true
+        }
+    }
+
+    buildTypes {
+        debug {
+            // Opt-in device testing must never replace the user's installed package or accounts.
+            if (project.hasProperty('isolatedTestInstall')) applicationIdSuffix '.repairtest'
+        }
+        release {
+            // 代码大量使用反射，禁用 R8 裁剪/混淆
+            minifyEnabled false
+            signingConfig project.hasProperty('unsignedRelease') ? null : signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        // Release builds must pass lint; suppressions need a local, documented reason.
+        checkReleaseBuilds true
+        abortOnError true
+        fatal 'NewApi'
+    }
+}
+
+dependencies {
+    implementation 'org.nanohttpd:nanohttpd:2.3.1'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.github.luben:zstd-jni:1.5.7-28@aar'
+}
+
+// ===== 原有 main() 风格离线测试：不改测试代码，用 JavaExec 驱动 =====
+// 测试文件原样放在 src/test/java，断言失败抛 AssertionError 即任务失败
+configurations { offlineTest }
+dependencies {
+    offlineTest 'org.nanohttpd:nanohttpd:2.3.1'
+    offlineTest 'com.squareup.okhttp3:okhttp:4.12.0'
+    offlineTest 'com.github.luben:zstd-jni:1.5.7-28'
+    // Windows-only durable rename for offline tests; not an Android implementation dependency.
+    offlineTest 'net.java.dev.jna:jna:5.17.0'
+}
+
+// 保留原有 9 个套件，并运行网关、Responses 和首次设置回归测试。
+def offlineTestMains = [
+        'com.gaeul.allin.CustomModelSelectionHttpTest',
+        'com.gaeul.allin.CustomProviderHttpTest',
+        'com.gaeul.allin.PanelThemePageOfflineTest',
+        'com.gaeul.allin.JsonNumericBoundaryOfflineTest',
+        'com.gaeul.allin.AccountRoutingPolicyOfflineTest',
+        'com.gaeul.allin.AccountRoutingGatewayTest',
+        'com.gaeul.allin.AccountRoutingHttpTest',
+        'com.gaeul.allin.WorkBuddyRoutingExpiryTest',
+        'com.gaeul.allin.AntigravityRequestParityOfflineTest',
+        'com.gaeul.allin.CallEvidenceGatewayTest',
+        'com.gaeul.allin.CallEvidenceOfflineTest',
+        'com.gaeul.allin.AntigravityCompatibilityOfflineTest',
+        'com.gaeul.allin.AntigravityCompatibilityGatewayTest',
+        'com.gaeul.allin.AccountManagementRegressionTest',
+        'com.gaeul.allin.Audit53RegressionTest',
+        'com.gaeul.allin.Audit53NativeLifecycleTest',
+        'com.gaeul.allin.Audit59RegressionTest',
+        'com.gaeul.allin.Audit53RoutingRegressionTest',
+        'com.gaeul.allin.Audit52RegressionTest',
+        'com.gaeul.allin.AppUpdateCoreOfflineTest',
+        'com.gaeul.allin.ConfigConsistencyOfflineTest',
+        'com.gaeul.allin.AdvisoryBoundaryOfflineTest',
+        'com.gaeul.allin.BridgeTransportLifecycleOfflineTest',
+        'com.gaeul.allin.BridgeCompressionAsyncOfflineTest',
+        'com.gaeul.allin.AccountExportSelectionOfflineTest',
+        'com.gaeul.allin.AccountTransferCodecOfflineTest',
+        'com.gaeul.allin.AccountTransferMergeOfflineTest',
+        'com.gaeul.allin.AccountTransferGatewayOfflineTest',
+        'com.gaeul.allin.ProviderStreamContractHttpTest',
+        'com.gaeul.allin.CatPawIncrementalHttpTest',
+        'com.gaeul.allin.ProviderNovemberUpdatesHttpTest',
+        'com.gaeul.allin.CatPawAccountStatusHttpTest',
+        'com.gaeul.allin.CatPawReloginHttpTest',
+        'com.gaeul.allin.ProviderUpstreamParityOfflineTest',
+        'com.gaeul.allin.ProviderAlignmentRegressionTest',
+        'com.gaeul.allin.ProviderAlignmentGatewayHttpTest',
+        'com.gaeul.allin.CheckinProofRegressionTest',
+        'com.gaeul.allin.CheckinStatusRegressionTest',
+        'com.gaeul.allin.QoderDailyStatusRegressionTest',
+        'com.gaeul.allin.CheckinGatewayRegressionTest',
+        'com.gaeul.allin.CheckinCenterRegressionTest',
+        'com.gaeul.allin.WorkBuddyCheckinRegressionTest',
+        'com.gaeul.allin.CooldownFeedbackRegressionTest',
+        'com.gaeul.allin.AccountRestPersistenceOfflineTest',
+        'com.gaeul.allin.AuthConnectionCleanupOfflineTest',
+        'com.gaeul.allin.WorkBuddyAllowanceRegressionTest',
+        'com.gaeul.allin.KeepAliveScheduleOfflineTest',
+        'com.gaeul.allin.ReleaseRepairOfflineTest',
+        'com.gaeul.allin.IngressBudgetRegressionTest',
+        'fi.iki.elonen.AllInRawBodyDeadlineTest',
+        'com.gaeul.allin.MultiAccountGatewayOfflineTest',
+        'com.gaeul.allin.WorkBuddyMultiAccountRegressionTest',
+        'com.gaeul.allin.AntigravityClientOfflineTest',
+        'com.gaeul.allin.AccountOpsGatewayOfflineTest',
+        'com.gaeul.allin.GatewayAccessCatalogOfflineTest',
+        'com.gaeul.allin.GatewayAccessGiftCacheOfflineTest',
+        'com.gaeul.allin.GatewayModelsNonBlockingHttpTest',
+        'com.gaeul.allin.ZCodeCatalogRefreshOfflineTest',
+        'com.gaeul.allin.GatewayAccessHttpOfflineTest',
+        'com.gaeul.allin.GatewayAccessReviewOfflineTest',
+        'com.gaeul.allin.GiftRefreshConcurrencyOfflineTest',
+        'com.gaeul.allin.LoomyAuthHttpTest',
+        'com.gaeul.allin.LoomyCatalogGatewayHttpTest',
+        'com.gaeul.allin.LoomyImagePolicyOfflineTest',
+        'com.gaeul.allin.LoomyInferenceGatewayHttpTest',
+        'com.gaeul.allin.RaccoonAccountServiceOfflineTest',
+        'com.gaeul.allin.RaccoonAuthorizationFlowOfflineTest',
+        'com.gaeul.allin.RaccoonLoginProtocolOfflineTest',
+        'com.gaeul.allin.RaccoonRefreshPolicyOfflineTest',
+        'com.gaeul.allin.RaccoonRefreshServiceOfflineTest',
+        'com.gaeul.allin.WorkBuddyNativePolicyOfflineTest',
+        'com.gaeul.allin.WorkBuddyChatPolicyOfflineTest',
+        'com.gaeul.allin.WorkBuddyChatGatewayAdapterOfflineTest',
+        'com.gaeul.allin.WorkBuddySignatureRetryPolicyOfflineTest',
+        'com.gaeul.allin.WorkBuddyNativeAggregatorOfflineTest',
+        'com.gaeul.allin.WorkBuddyNativeTransportOfflineTest',
+        'com.gaeul.allin.WorkBuddyFilterRefusalStreamOfflineTest',
+        'com.gaeul.allin.WorkBuddyFilterRefusalGatewayHttpTest',
+        'com.gaeul.allin.WorkBuddyNativeGatewayHttpTest',
+        'com.gaeul.allin.WorkBuddyQuotaGatewayHttpTest',
+        'com.gaeul.allin.CatPawMiniGatewayHttpTest',
+        'com.gaeul.allin.CatPawToolBridgeOfflineTest',
+        'com.gaeul.allin.WorkBuddyCompletionGatewayHttpTest',
+        'com.gaeul.allin.WorkBuddyToolRoundTripGatewayHttpTest',
+        'com.gaeul.allin.CompletionStatusGatewayHttpTest',
+        'com.gaeul.allin.InferenceBodyLimitHttpTest',
+        'com.gaeul.allin.CompletionBudgetOfflineTest',
+        'com.gaeul.allin.ZCodeBoundaryGatewayHttpTest',
+        'com.gaeul.allin.RequestTimingOfflineTest',
+        'com.gaeul.allin.LongTaskGatewayHttpTest',
+        'com.gaeul.allin.GatewayManagementCredentialOfflineTest',
+        'com.gaeul.allin.ConfigurationViewOfflineTest',
+        'com.gaeul.allin.GatewayAccessBoundaryOfflineTest',
+        'com.gaeul.allin.NativeResponsesAliasHttpTest',
+        'com.gaeul.allin.WorkBuddyStreamBlocksOfflineTest',
+        'com.gaeul.allin.DeepSeekHarnessGatewayHttpTest',
+        'com.gaeul.allin.WorkBuddyCompatibilityGatewayHttpTest',
+        'com.gaeul.allin.WorkBuddyHarnessSettingsOfflineTest',
+        'com.gaeul.allin.UsageLedgerPartialPersistenceOfflineTest',
+        'com.gaeul.allin.UsageLedgerScalabilityOfflineTest',
+        'com.gaeul.allin.GatewayPortOfflineTest',
+        'com.gaeul.allin.AnthropicBridgeRequestTest',
+        'com.gaeul.allin.WorkBuddyRequestPolicyOfflineTest',
+        'com.gaeul.allin.ProviderEndpointProbeHttpTest',
+        'com.gaeul.allin.ProviderEndpointProbeTlsHttpTest',
+        'com.gaeul.allin.ProviderEndpointProbeGatewayHttpTest',
+        'com.gaeul.allin.ZCodePromptParityOfflineTest',
+        'com.gaeul.allin.ZCodeGiftSummaryHttpTest',
+        'com.gaeul.allin.ZCodeGiftControlOfflineTest',
+        'com.gaeul.allin.ZCodePatAndVersionOfflineTest',
+        'com.gaeul.allin.ZCodeGiftBusyPolicyOfflineTest',
+        'com.gaeul.allin.ZCodeGiftConcurrencyHttpTest',
+        'com.gaeul.allin.ZCodeGiftBusyGatewayHttpTest',
+        'com.gaeul.allin.ZCodeGiftControlGatewayHttpTest',
+        'com.gaeul.allin.ClineAuthPolicyOfflineTest',
+        'com.gaeul.allin.ClineFailurePolicyOfflineTest',
+        'com.gaeul.allin.ClinePersistenceOfflineTest',
+        'com.gaeul.allin.MiniMaxPollPolicyOfflineTest',
+        'com.gaeul.allin.MiniMaxAccountApiHardeningOfflineTest',
+        'com.gaeul.allin.ProviderRetryPolicyOfflineTest',
+        'com.gaeul.allin.CodexRefreshOfflineTest',
+        'com.gaeul.allin.CodexRequestPolicyOfflineTest',
+        'com.gaeul.allin.CodexClientCompatibilityOfflineTest',
+        'com.gaeul.allin.CodexClientCompatibilityHttpTest',
+        'com.gaeul.allin.CodexChatProjectionOfflineTest',
+        'com.gaeul.allin.CodexChatProjectionHttpTest',
+        'com.gaeul.allin.CodexFailureDiagnosticsOfflineTest',
+        'com.gaeul.allin.CodexHttp1OfflineTest',
+        'com.gaeul.allin.CodexPersistenceOfflineTest',
+        'com.gaeul.allin.CodexApiKeyPoolHttpTest',
+        'com.gaeul.allin.CodexCatalogReconnectHttpTest',
+        'com.gaeul.allin.CatPawPolicyOfflineTest',
+        'com.gaeul.allin.WorkBuddyCatalogHttpTest',
+        'com.gaeul.allin.RaccoonCatalogHttpTest',
+        'com.gaeul.allin.RaccoonResponsePolicyOfflineTest',
+        'com.gaeul.allin.RaccoonAndTraeParityOfflineTest',
+        'com.gaeul.allin.ProviderParityWiringHttpTest',
+        'com.gaeul.allin.LoomyDrawGovernanceHttpTest',
+        'com.gaeul.allin.ZCodeDynamicCatalogGatewayHttpTest',
+        'com.gaeul.allin.ZCodeProviderConfigOfflineTest',
+        'com.gaeul.allin.ZCodeCapabilitySyncHttpTest',
+        'com.gaeul.allin.WorkBuddyNativeSignatureRecoveryOfflineTest',
+        'com.gaeul.allin.NativeRecoveryHttpTest',
+        'com.gaeul.allin.ProviderCatalogCommitOfflineTest',
+        'com.gaeul.allin.AccountTokenCoordinatorOfflineTest',
+        'com.gaeul.allin.PlanBSharedRefreshOfflineTest',
+        'com.gaeul.allin.ProviderTokenCandidateOfflineTest',
+        'com.gaeul.allin.TokenPersistenceGatewayOfflineTest',
+        'com.gaeul.allin.AccountSelectionGatewayOfflineTest',
+        'com.gaeul.allin.FailureLayersOfflineTest',
+        'com.gaeul.allin.ProviderLayersOfflineTest',
+        'com.gaeul.allin.CatalogReadIntegrityHttpTest',
+        'com.gaeul.allin.StandardModelCatalogHttpTest',
+        'com.gaeul.allin.QoderCatalogIntegrityHttpTest',
+        'com.gaeul.allin.QoderCatalogGatewayHttpTest',
+        'com.gaeul.allin.QoderModelIdentityHttpTest',
+        'com.gaeul.allin.CacheAccountingRegressionTest',
+        'com.gaeul.allin.CacheAccountingHttpTest',
+        'com.gaeul.allin.ClineUsageLayersHttpTest',
+        'com.gaeul.allin.ZCodeModelProbeLayersHttpTest',
+        'com.gaeul.allin.ModelProbeDiagnosticsHttpTest',
+        'com.gaeul.allin.ModelBillingMetadataOfflineTest',
+        'com.gaeul.allin.MiniMaxModelMetadataOfflineTest',
+        'com.gaeul.allin.ProviderAllowanceOfflineTest',
+        'com.gaeul.allin.MiniMaxAllowanceRegressionTest',
+        'com.gaeul.allin.CatPawCatalogHttpTest',
+        'com.gaeul.allin.ProviderBillingGatewayHttpTest',
+        'com.gaeul.allin.ProviderBudgetParityGatewayHttpTest',
+        'com.gaeul.allin.QoderPolicyOfflineTest',
+        'com.gaeul.allin.QoderProtocolOfflineTest',
+        'com.gaeul.allin.QoderTextToolsOfflineTest',
+        'com.gaeul.allin.QoderStreamOfflineTest',
+        'com.gaeul.allin.QoderAgentGatewayHttpTest',
+        'com.gaeul.allin.QoderAgentBoundaryHttpTest',
+        'com.gaeul.allin.QoderTransportOfflineTest',
+        'com.gaeul.allin.QoderRefreshSendOutcomeOfflineTest',
+        'com.gaeul.allin.QoderGatewayHttpTest',
+        'com.gaeul.allin.QoderDisabledModelQuotaOfflineTest',
+        'com.gaeul.allin.QoderDisabledModelQuotaHttpTest',
+        'com.gaeul.allin.ZCodeToolSearchOfflineTest',
+        'com.gaeul.allin.ZCodeToolSearchGatewayHttpTest',
+        'com.gaeul.allin.TraeDeviceOfflineTest',
+        'com.gaeul.allin.TraeAuthHttpTest',
+        'com.gaeul.allin.TraeAccountsOfflineTest',
+        'com.gaeul.allin.TraeModelsOfflineTest',
+        'com.gaeul.allin.TraeProtocolOfflineTest',
+        'com.gaeul.allin.TraeStreamOfflineTest',
+        'com.gaeul.allin.TraeControlOfflineTest',
+        'com.gaeul.allin.TraeControlLoginHttpTest',
+        'com.gaeul.allin.TraeBrowserLoginHttpTest',
+        'com.gaeul.allin.WorkBuddyPolicyOfflineTest',
+        'com.gaeul.allin.WorkBuddyRefusalPolicyOfflineTest',
+        'com.gaeul.allin.VendorPolicyGatewayHttpTest',
+        'com.gaeul.allin.GatewayWiringAuditHttpTest',
+        'com.gaeul.allin.ClineRoutingPolicyOfflineTest',
+        'com.gaeul.allin.ClineAuthRefreshFenceOfflineTest',
+        'com.gaeul.allin.RaccoonCommitInFlightOfflineTest',
+        'com.gaeul.allin.ClientFingerprintOfflineTest',
+        'com.gaeul.allin.CommercialToolSchemaPreservationOfflineTest',
+        'com.gaeul.allin.ZCodeRequestPolicyOfflineTest',
+        'com.gaeul.allin.ZCodeRefusalPolicyOfflineTest',
+        'com.gaeul.allin.ZCodeGiftPolicyHttpTest',
+
+        'com.gaeul.allin.TraeGatewayHttpTest',
+        'com.gaeul.allin.TraeMaxUsageGatewayHttpTest',
+        'com.gaeul.allin.DoubaoWorkProtocolOfflineTest',
+        'com.gaeul.allin.DoubaoWorkGatewayHttpTest',
+
+        'com.gaeul.allin.ProviderEnabledOfflineTest',
+        'com.gaeul.allin.WorkBuddyHarnessPolicyOfflineTest',
+        'com.gaeul.allin.NetworkPolicyOfflineTest',
+        'com.gaeul.allin.RecentUsageSchedulerOfflineTest',
+        'com.gaeul.allin.OutboundLimiterOfflineTest',
+        'com.gaeul.allin.RequestCoordinationOfflineTest',
+        'com.gaeul.allin.PatiencePolicyOfflineTest',
+        'com.gaeul.allin.ToolCallContractOfflineTest',
+        'com.gaeul.allin.ToolContractStrictOfflineTest',
+        'com.gaeul.allin.RequestDiagnosticsOfflineTest',
+        'com.gaeul.allin.ProviderQuirksOfflineTest',
+        'com.gaeul.allin.WorkBuddyNativeQuirksHttpTest',
+        'com.gaeul.allin.AnthropicOutputDefaultQuirksHttpTest',
+        'com.gaeul.allin.WorkBuddyChatRuleOrderingHttpTest',
+        'com.gaeul.allin.SignedQuirksStoreOfflineTest',
+        'com.gaeul.allin.QuirksUpdateControllerOfflineTest',
+        'com.gaeul.allin.QuirksHttpsTransportOfflineTest',
+        'com.gaeul.allin.MiniMaxLifecycleOfflineTest',
+        'com.gaeul.allin.MiniMaxRefreshJournalOfflineTest',
+        'com.gaeul.allin.MiniMaxIntegrationHttpTest',
+        'com.gaeul.allin.MiniMaxSyncRecoveryHttpTest',
+        'com.gaeul.allin.MiniMaxMediaGatewayHttpTest',
+        'com.gaeul.allin.CodexImagesGatewayHttpTest',
+        'com.gaeul.allin.CodexZstdAndVersionHttpTest',
+        'com.gaeul.allin.MiniMaxUnknownHttpTest',
+        'com.gaeul.allin.MiniMaxCompetitionTest',
+        'com.gaeul.allin.SessionAffinityOfflineTest',
+        'com.gaeul.allin.ConversationHistoryOfflineTest',
+        'com.gaeul.allin.EncryptedConfigBackupOfflineTest',
+        'com.gaeul.allin.BackupRestoreTransactionOfflineTest',
+        'com.gaeul.allin.BackupOwnedTaskOfflineTest',
+        'com.gaeul.allin.NetworkSettingsOfflineTest',
+        'com.gaeul.allin.ProviderKeysOfflineTest',
+        'com.gaeul.allin.GatewayAddressOfflineTest',
+        'com.gaeul.allin.GiftDeliveryOfflineTest',
+        'com.gaeul.allin.PrivacyMaskerOfflineTest',
+        'com.gaeul.allin.CommercialKeyPoolOfflineTest',
+        'com.gaeul.allin.UsageLedgerAttemptsOfflineTest',
+        'com.gaeul.allin.ZhipuEnvelopeOfflineTest',
+        'com.gaeul.allin.NativeAnthropicPolicyOfflineTest',
+        'com.gaeul.allin.NativeAnthropicStreamOfflineTest',
+        'com.gaeul.allin.AnthropicBridgeStreamOfflineTest',
+        'com.gaeul.allin.ContextGuardDefaultHttpTest',
+        'com.gaeul.allin.ContextGuardOfflineTest',
+        'com.gaeul.allin.ContextGuardProtectionTest',
+        'com.gaeul.allin.ImageContentOfflineTest',
+        'com.gaeul.allin.ImageNativeContractOfflineTest',
+        'com.gaeul.allin.ImageContextGuardOfflineTest',
+        'com.gaeul.allin.IngressBodyOfflineTest',
+        'fi.iki.elonen.AllInRawHeaderTcpTest',
+        'com.gaeul.allin.ZCodeAnthropicOfflineTest',
+        'com.gaeul.allin.AnthropicReasoningPolicyOfflineTest',
+        'com.gaeul.allin.GatewayProtocolOfflineTest',
+        'com.gaeul.allin.DeepSeekWebTest',
+        'com.gaeul.allin.DeepSeekWebChatTest',
+        'com.gaeul.allin.DeepSeekToolBridgeTest',
+        'com.gaeul.allin.GatewayMissingProviderOfflineTest',
+        'com.gaeul.allin.ResponsesBridgeOfflineTest',
+        'com.gaeul.allin.ResponsesBridgeAuditTest',
+        'com.gaeul.allin.ResponsesCancellationHttpTest',
+        'com.gaeul.allin.ResponsesStreamAggregationHttpTest',
+        'com.gaeul.allin.ResponsesGatewayOfflineTest',
+        'com.gaeul.allin.ResponsesAgentRequestOfflineTest',
+        'com.gaeul.allin.ResponsesEmptyContentOfflineTest',
+        'com.gaeul.allin.RoutingSetupOfflineTest',
+        'com.gaeul.allin.GatewayAuditOfflineTest',
+        'com.gaeul.allin.RoutingAuditOfflineTest',
+        'com.gaeul.allin.SetupKeyOfflineTest',
+        'com.gaeul.allin.AtomicConfigFileOfflineTest',
+        'com.gaeul.allin.GatewayStreamReadOfflineTest',
+        'com.gaeul.allin.BackgroundHealthOfflineTest',
+        'com.gaeul.allin.UsageLedgerHeatmapOfflineTest',
+        'com.gaeul.allin.RecoveryPolicyTest',
+        'com.gaeul.allin.ForegroundServicePolicyTest',
+        'com.gaeul.allin.GatewayReleaseHardeningOfflineTest',
+        'com.gaeul.allin.GatewayFenceInterleavingOfflineTest',
+        'com.gaeul.allin.GatewayFenceSharedAcceptanceOfflineTest',
+        'com.gaeul.allin.RefreshFenceDirectoryCoordinatorOfflineTest',
+        'com.gaeul.allin.QoderCatalogBudgetHttpTest',
+        'com.gaeul.allin.AntigravitySendOutcomeOfflineTest',
+        'com.gaeul.allin.AntigravityRefreshSendOutcomeOfflineTest',
+        'com.gaeul.allin.AntigravityAuthTierRefusalOfflineTest',
+        'com.gaeul.allin.BackupActivityControllerRestoreFailureOfflineTest',
+        'com.gaeul.allin.BackupCoordinatorDamagedConfigOfflineTest',
+        'com.gaeul.allin.BackupCoordinatorMissingConfigOfflineTest',
+        'com.gaeul.allin.BackupDamagedConfigWiringOfflineTest',
+        'com.gaeul.allin.BridgeRequestValidatorOfflineTest',
+        'fi.iki.elonen.TrackedResponseOfflineTest',
+        'fi.iki.elonen.HeldResponseOfflineTest',
+        'fi.iki.elonen.AllInRawHeaderDeadlineTest',
+        'com.gaeul.allin.GatewayListenAddressOfflineTest',
+        'com.gaeul.allin.QoderHistoryRepairTest',
+        'com.gaeul.allin.ZCodeGiftModelsOfflineTest',
+        'com.gaeul.allin.ZCodeGiftDecimalUnitsHttpTest',
+        'com.gaeul.allin.CodeReviewFixesOfflineTest',
+        'com.gaeul.allin.WorkBuddyAutoTaskTest',
+        'com.gaeul.allin.WorkBuddyImagesGatewayHttpTest',
+        'com.gaeul.allin.GatewayKeepAlivePolicyOfflineTest',
+        'com.gaeul.allin.AccountAuthHardeningTest',
+        'com.gaeul.allin.AntigravityEndpointAndBare429HttpTest',
+        'com.gaeul.allin.StreamLoopGuardAndTransportOfflineTest',
+        'com.gaeul.allin.ProviderStreamBoundaryOfflineTest',
+        'com.gaeul.allin.Batch2CompatibilityAndRetryHttpTest',
+        'com.gaeul.allin.WorkBuddyPlugin0254ParityOfflineTest',
+        'com.gaeul.allin.UsageCsvExportOfflineTest',
+        'com.gaeul.allin.RootKeepAliveOfflineTest',
+        'com.gaeul.allin.UpstreamBatch12HardeningOfflineTest',
+        'com.gaeul.allin.LimitRelaxationAndStressOfflineTest',
+        'com.gaeul.allin.Batch3BLeanHardeningOfflineTest',
+        'com.gaeul.allin.Audit214To221FixOfflineTest',
+]
+
+def mainClassesDir = provider { tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().destinationDirectory.get() }
+def testClassesDir = layout.buildDirectory.dir('offlinetest-classes')
+
+tasks.register('compileOfflineTests', JavaCompile) {
+    dependsOn 'compileReleaseJavaWithJavac'
+    source = fileTree(dir: 'src/test/java')
+    // 补丁版 org.json 在主代码产物里，必须排在 android.jar 之前
+    classpath = files({ [mainClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+    destinationDirectory = testClassesDir
+    sourceCompatibility = '1.8'
+    targetCompatibility = '1.8'
+}
+
+def antigravityOfflineTestClasses = layout.buildDirectory.dir('antigravity-offline-test-classes')
+tasks.register('compileAntigravityOfflineTest', JavaCompile) {
+    dependsOn 'compileReleaseJavaWithJavac'
+    source = files('src/test/java/com/gaeul/allin/AntigravityClientOfflineTest.java')
+    classpath = files({ [mainClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+    destinationDirectory = antigravityOfflineTestClasses
+    sourceCompatibility = '1.8'
+    targetCompatibility = '1.8'
+}
+tasks.register('antigravityOfflineTest', JavaExec) {
+    group = 'verification'
+    description = '运行 Antigravity 协议转换定向离线测试'
+    dependsOn 'compileAntigravityOfflineTest'
+    classpath = files({ [mainClassesDir.get(), antigravityOfflineTestClasses.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+    mainClass = 'com.gaeul.allin.AntigravityClientOfflineTest'
+}
+
+def offlineTestTasks = offlineTestMains.collect { name ->
+    def simple = name.substring(name.lastIndexOf('.') + 1)
+    tasks.register("offlineTest_${simple}", JavaExec) {
+        group = 'verification'
+        description = "运行离线测试 ${name}"
+        dependsOn 'compileOfflineTests'
+        classpath = files({ [mainClassesDir.get(), testClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+        mainClass = name
+        if (simple in ['BridgeTransportLifecycleOfflineTest','BridgeCompressionAsyncOfflineTest']) jvmArgs '-Xmx64m'
+        if (simple == 'Audit52RegressionTest') jvmArgs '-Xmx48m'
+        if (simple == 'AntigravityCompatibilityOfflineTest') args rootProject.file('tests/fixtures/antigravity-protocol-0.2.1.json').absolutePath
+        if (simple == 'AntigravityRequestParityOfflineTest') args rootProject.file('tests/fixtures/antigravity-request-oracle-0.2.1.json').absolutePath
+        if (simple == 'ProviderStreamContractHttpTest') args rootProject.file('tests/fixtures/provider-stream-oracles-20261113.json').absolutePath
+        if (simple == 'ProviderUpstreamParityOfflineTest') args rootProject.file('tests/fixtures/provider-upstream-20261113.json').absolutePath, rootProject.file('tests/fixtures/antigravity-protocol-0.2.1.json').absolutePath
+        if (simple == 'ZCodePromptParityOfflineTest') args rootProject.file('tests/fixtures/zcode-prompt-4.1.2.json').absolutePath
+    }
+}
+
+tasks.register('raccoonRefreshOfflineTest', JavaExec) {
+    group = 'verification'
+    description = '运行 Raccoon 刷新协议独立离线测试（不联网）'
+    dependsOn 'compileOfflineTests'
+    classpath = files({ [mainClassesDir.get(), testClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+    mainClass = 'com.gaeul.allin.RaccoonRefreshServiceOfflineTest'
+}
+
+tasks.register('offlineTests') {
+    group = 'verification'
+    description = '依次运行原有 main() 风格离线测试（不改测试代码）'
+    dependsOn offlineTestTasks
+}
+
+
+tasks.register('streamingHttpTests', JavaExec) {
+    group = 'verification'
+    description = '运行真实环回 HTTP 流式节奏回归测试'
+    dependsOn 'compileOfflineTests'
+    classpath = files({ [mainClassesDir.get(), testClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+    mainClass = 'com.gaeul.allin.GatewayStreamingHttpTest'
+}
+
+tasks.register('setupKeyHttpTests', JavaExec) {
+    group = 'verification'
+    description = '运行真实网关 HTTP 首次设置测试'
+    dependsOn 'compileOfflineTests'
+    classpath = files({ [mainClassesDir.get(), testClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+    mainClass = 'com.gaeul.allin.SetupKeyOfflineTest'
+    args '--http-test', rootProject.projectDir.absolutePath
+}
+
+// Native Messages -> Anthropic -> Messages signatures and HTTP lifecycle.
+tasks.register('nativeAnthropicHttpTests', JavaExec) {
+    group = 'verification'
+    description = '运行原生 Anthropic 签名、隐私与流生命周期 HTTP 测试'
+    dependsOn 'compileOfflineTests'
+    classpath = files({ [mainClassesDir.get(), testClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+    mainClass = 'com.gaeul.allin.NativeAnthropicHttpTest'
+}
+tasks.named('streamingHttpTests') { dependsOn 'nativeAnthropicHttpTests' }
+
+// Every JavaExec owns an isolated scope and a finalizer, including failure/timeout paths.
+tasks.withType(JavaExec).configureEach {
+    timeout = java.time.Duration.ofSeconds(120)
+    jvmArgs '-Dfile.encoding=UTF-8', '-Dsun.stdout.encoding=UTF-8', '-Dsun.stderr.encoding=UTF-8'
+    doFirst {
+        def parent = layout.buildDirectory.dir('private-test-scopes').get().asFile
+        parent.mkdirs()
+        def privateScope = java.nio.file.Files.createTempDirectory(parent.toPath(), 'scope-').toFile()
+        systemProperty 'allin.test.privateDir', privateScope.absolutePath
+        systemProperty 'java.io.tmpdir', privateScope.absolutePath
+        extensions.extraProperties.set('privacyTestScope', privateScope)
+    }
+}
+tasks.register('commercialFailoverHttpTests', JavaExec) {
+    group = 'verification'
+    dependsOn 'compileOfflineTests'
+    classpath = files({ [mainClassesDir.get(), testClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+    mainClass = 'com.gaeul.allin.CommercialFailoverHttpTest'
+}
+tasks.named('streamingHttpTests') { dependsOn 'commercialFailoverHttpTests' }
+
+tasks.register('zcodeGiftUsageHttpTests', JavaExec) {
+    group = 'verification'
+    dependsOn 'compileOfflineTests'
+    classpath = files({ [mainClassesDir.get(), testClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+    mainClass = 'com.gaeul.allin.ZCodeGiftUsageHttpTest'
+}
+tasks.named('streamingHttpTests') { dependsOn 'zcodeGiftUsageHttpTests' }
+
+// C1 routing uses real loopback HTTP and streaming completion lifecycle.
+tasks.register('recentUsageRoutingHttpTests', JavaExec) {
+    group = 'verification'
+    dependsOn 'compileOfflineTests'
+    classpath = files({ [mainClassesDir.get(), testClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+    mainClass = 'com.gaeul.allin.RecentUsageRoutingHttpTest'
+}
+tasks.named('streamingHttpTests') { dependsOn 'recentUsageRoutingHttpTests' }
+
+tasks.register('outboundRoutingHttpTests', JavaExec) {
+    group = 'verification'
+    dependsOn 'compileOfflineTests'
+    classpath = files({ [mainClassesDir.get(), testClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+    mainClass = 'com.gaeul.allin.OutboundRoutingHttpTest'
+}
+
+tasks.register('patienceRoutingHttpTests', JavaExec) {
+    group = 'verification'
+    dependsOn 'compileOfflineTests'
+    classpath = files({ [mainClassesDir.get(), testClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+    mainClass = 'com.gaeul.allin.PatienceRoutingHttpTest'
+}
+
+tasks.named('streamingHttpTests') { dependsOn 'patienceRoutingHttpTests' }
+
+// Protocol contract and diagnostic loopback regressions share the existing local HTTP gate.
+['ProtocolDiagnosticsHttpTest', 'ToolContractFailoverHttpTest', 'SessionAffinityHttpTest', 'AccountConversationHttpTest', 'WorkBuddyConversationHttpTest', 'WorkBuddyHistoryHttpTest', 'ProviderQuirksHttpTest', 'QuirksGatewayHttpTest', 'MiniMaxIntegrationHttpTest', 'IngressBodyHttpTest', 'IngressGatewayHttpTest', 'ImageGatewayHttpTest', 'LiveCountersPersistenceHttpTest', 'ErrorDiagnosticsEndToEndHttpTest', 'CodexDiagnosticsAndRedactionHttpTest'].each { name ->
+    def taskName = name.substring(0, 1).toLowerCase() + name.substring(1)
+    tasks.register(taskName, JavaExec) {
+        dependsOn 'compileOfflineTests'
+        classpath = files({ [mainClassesDir.get(), testClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+        mainClass = 'com.gaeul.allin.' + name
+    }
+    tasks.named('streamingHttpTests') { dependsOn taskName }
+}
+
+// Explicit opt-in only; never a dependency of offlineTests or any CI verification entry.
+tasks.register('codexLiveLanTests', JavaExec) {
+    group = 'verification'
+    dependsOn 'compileOfflineTests'
+    classpath = files({ [mainClassesDir.get(), testClassesDir.get(), configurations.offlineTest, tasks.named('compileReleaseJavaWithJavac', JavaCompile).get().options.bootstrapClasspath] })
+    mainClass = 'com.gaeul.allin.CodexChatProjectionHttpTest'
+    args '--real-lan'
+}
+
+// Source and fixture text must have the same UTF-8 meaning on Windows and Unix.
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+// Finalizer registration must be outside configureEach (Gradle 9 forbids container mutation there).
+gradle.projectsEvaluated {
+    tasks.withType(JavaExec).toList().each { testTask ->
+        def cleanup = tasks.register("${testTask.name}PrivateScopeCleanup") {
+            doLast {
+                def props = testTask.extensions.extraProperties
+                if (props.has('privacyTestScope')) delete props.get('privacyTestScope')
+            }
+        }
+        testTask.finalizedBy cleanup
+    }
+}
+
+// JSON lives in com.gaeul.allin.json: never override Android boot classes.
