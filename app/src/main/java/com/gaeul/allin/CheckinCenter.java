@@ -156,7 +156,7 @@ final class CheckinCenter implements AutoCloseable {
                 if(previous!=null&&fp.equals(previous.optString("fingerprint"))&&day(now).equals(previous.optString("day"))) {
                     JSONObject normalizedPrevious=normalized(provider,previous);String state=normalizedPrevious.optString("outcome","unknown");
                     if("running".equals(state))state="unknown";
-                    if(previous.optBoolean("retryBlocked",false)||!java.util.Arrays.asList("failed","inactive","idle","not_checked").contains(state) || previous.optLong("nextAt",Long.MAX_VALUE)>now) {
+                    if(previous.optBoolean("retryBlocked",false)||!java.util.Arrays.asList("failed","inactive","idle","not_checked","captcha").contains(state) || previous.optLong("nextAt",Long.MAX_VALUE)>now) {
                         JSONObject cached=normalizedPrevious.put("outcome",state).put("reused",true);
                         if(confirmed(cached))cached.put("message","今日已签到，无需重复签到").put("repeated",true);
                         return cached;
@@ -192,7 +192,7 @@ final class CheckinCenter implements AutoCloseable {
             }
             catch(Exception failed) { result=CheckinEvidence.failure(failed); }
             long finished=clock.now();String state=result.optString("outcome");result.put("at",finished).put("day",day(now)).put("fingerprint",fp).put("automatic",automatic).put("actionAt",now).put("actionAutomatic",automatic);
-            result.put("nextAt",Arrays.asList("failed","inactive").contains(state)?Math.min(nextDay(now),finished+30*60000L):nextDay(now));
+            result.put("nextAt",Arrays.asList("failed","inactive","captcha").contains(state)?Math.min(nextDay(now),finished+30*60000L):nextDay(now));
             synchronized(host.lock()) {
                 live();JSONObject current=account(host.config(),provider,id);
                 if(current==null||!fp.equals(fingerprint(current))
@@ -230,7 +230,7 @@ final class CheckinCenter implements AutoCloseable {
     }
     JSONObject snapshot() throws Exception {
         synchronized(host.lock()) {
-            live();JSONObject config=host.config();JSONArray ps=config.optJSONArray("providers"),rows=new JSONArray();long now=clock.now();int ready=0,complete=0,available=0;
+            live();JSONObject config=host.config();JSONArray ps=config.optJSONArray("providers"),rows=new JSONArray();long now=clock.now();int ready=0,complete=0,available=0,settled=0;
             for(int i=0;ps!=null&&i<ps.length();i++) {
                 JSONObject p=ps.optJSONObject(i);if(p==null||!p.optBoolean("enabled",true))continue;String provider=p.optString("id");JSONArray aa=p.optJSONArray("accounts");
                 for(int j=0;aa!=null&&j<aa.length();j++) {
@@ -244,10 +244,10 @@ final class CheckinCenter implements AutoCloseable {
                         for(String field:new String[]{"message","credit","unit","streak","at","nextAt","automatic","phase","claimPossible","reasonCode","exceptionType","httpStatus","businessCode","retryBlocked","verified","dailyQuota","evidenceType","pagesRead","billsRead","rowsRead","coverageComplete","actionAt","actionAutomatic","confirmedAt","campaignId","campaignEnd","dailyStatus","dailyQueryOutcome","dailyNextAt","actionUrl","captchaEntry"})if(r.has(field))row.put(field,r.opt(field));
                     }
                     if(!supports){outcome="unsupported";row.put("message",SUPPORTED.contains(provider)?"此账号凭据不支持签到":"供应商没有已接入的签到接口");}
-                    row.put("outcome",outcome);if(!row.has("message"))row.put("message",label(outcome));if(!"zcode".equals(provider)&&!QoderCheckin.PROVIDER.equals(provider)){if(supports)ready++;if(confirmed(row))complete++;else if("available".equals(outcome)&&supports)available++;}rows.put(row);
+                    row.put("outcome",outcome);if(!row.has("message"))row.put("message",label(outcome));if(!"zcode".equals(provider)&&!QoderCheckin.PROVIDER.equals(provider)){if(supports)ready++;if(confirmed(row))complete++;else if("available".equals(outcome)&&supports)available++;else if(supports&&Boolean.TRUE.equals(row.opt("verified"))&&Arrays.asList("inactive","ineligible").contains(outcome))settled++;}rows.put(row);
                 }
             }
-            return new JSONObject().put("ok",true).put("autoEnabled",options(config).optBoolean("autoEnabled",true)).put("day",day(now)).put("timezone","UTC+8").put("running",batch.get()).put("supported",ready).put("completed",complete).put("available",available).put("pending",Math.max(0,ready-complete-available)).put("accounts",rows).put("operation",manualSnapshot(config));
+            return new JSONObject().put("ok",true).put("autoEnabled",options(config).optBoolean("autoEnabled",true)).put("day",day(now)).put("timezone","UTC+8").put("running",batch.get()).put("supported",ready).put("completed",complete).put("available",available).put("pending",Math.max(0,ready-complete-available-settled)).put("accounts",rows).put("operation",manualSnapshot(config));
         }
     }
     private static boolean qoderVisible(JSONObject record,long now) {
@@ -365,6 +365,7 @@ final class CheckinCenter implements AutoCloseable {
             if ("raccoon".equals(provider) && previous != null && "captcha".equals(previous.optString("outcome"))
                     && "unknown".equals(outcome) && !verified) {
                 answer.put("outcome", "captcha").put("reasonCode", previous.optString("reasonCode"))
+                        .put("actionUrl", previous.optString("actionUrl","https://xiaohuanxiong.com/work/home")).put("captchaEntry", true)
                         .put("message", previous.optString("message"));
             }
             if(previous!=null){if(previous.has("actionAt"))answer.put("actionAt",previous.opt("actionAt")).put("actionAutomatic",previous.optBoolean("actionAutomatic",previous.optBoolean("automatic",false)));else if(previous.has("automatic"))answer.put("actionAt",previous.optLong("at")).put("actionAutomatic",previous.optBoolean("automatic"));}
