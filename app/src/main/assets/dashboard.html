@@ -15405,9 +15405,9 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
         row.appendChild(btn);
       } else if(!unsupported) {
         const needsQuery=['unknown','failed','auth_required','available'].includes(a.outcome)||(['claimed','done','refreshed'].includes(a.outcome)&&a.verified!==true)||(a.provider==='raccoon'&&a.outcome==='captcha');
-        const btn=checkinText('button',needsQuery?(a.outcome==='available'?'查询额度':'查询状态'):a.provider==='loomy'?'刷新额度':a.provider==='zcode'?'领取':['claimed','done','refreshed'].includes(a.outcome)?'已签到':'签到','btn btn-outline');btn.type='button';
+        const btn=checkinText('button',(a.provider==='raccoon'&&a.outcome==='captcha')?'去官方领取':needsQuery?(a.outcome==='available'?'查询额度':'查询状态'):a.provider==='loomy'?'刷新额度':a.provider==='zcode'?'领取':['claimed','done','refreshed'].includes(a.outcome)?'已签到':'签到','btn btn-outline');btn.type='button';
         const settled=['claimed','done','refreshed','running','captcha','ineligible'].includes(a.outcome),waiting=['failed','inactive'].includes(a.outcome)&&Number.isFinite(a.nextAt)&&a.nextAt>Date.now();
-        btn.disabled=checkinActionBusy||!!(checkinData&&checkinData.running)||(!needsQuery&&(settled||waiting));btn.onclick=function(){if(needsQuery){checkinConfirm(a.provider,a.accountId);return;}if(a.provider==='zcode'&&!confirm('这是 ZCode 赠送套餐领取，不是普通积分签到；需要验证码时请在官方客户端完成。确认领取？'))return;checkinRun(a.provider,a.accountId);};row.appendChild(btn);
+        btn.disabled=checkinActionBusy||!!(checkinData&&checkinData.running)||(!needsQuery&&(settled||waiting));btn.onclick=function(){if(a.provider==='raccoon'&&a.outcome==='captcha'&&typeof a.actionUrl==='string'&&a.actionUrl.startsWith('https://xiaohuanxiong.com/')){window.open(a.actionUrl,'_blank');return;}if(needsQuery){checkinConfirm(a.provider,a.accountId);return;}if(a.provider==='zcode'&&!confirm('这是 ZCode 赠送套餐领取，不是普通积分签到；需要验证码时请在官方客户端完成。确认领取？'))return;checkinRun(a.provider,a.accountId);};row.appendChild(btn);
       }
       return row;
     }
