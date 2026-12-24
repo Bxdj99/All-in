@@ -13850,7 +13850,7 @@ public class GatewayServer extends NanoHTTPD {
         }
         if(!refresh.isEmpty())try{releaseUnknownRefreshFence(provider,refresh);}catch(Exception ignored){}
         // A slow or unavailable catalog does not change the committed account receipt.
-        if ("oauth".equals(incoming.optString("type"))) {
+        if ("oauth".equals(incoming.optString("type")) || "workbuddy-ai".equals(provider)) {
             try { scheduleWorkBuddyLoginCatalog(provider, savedId, storedAccess(saved)); }
             catch (RuntimeException unavailable) { /* Manual sync remains available. */ }
         }
@@ -20975,6 +20975,13 @@ public class GatewayServer extends NanoHTTPD {
             conn.setDoOutput(true);
             conn.setConnectTimeout(guardCfg.connectTimeoutSeconds * 1000);
             conn.setReadTimeout(guardCfg.requestTimeoutSeconds * 1000);
+            if ("raccoon".equals(target.providerId)) {
+                // Raccoon thinking models often stay silent well past a generic idle
+                // window before the first token; a short read timeout killed healthy
+                // turns mid-thought. Fail connect fast, wait long for first token.
+                conn.setConnectTimeout(Math.min(conn.getConnectTimeout(), 15000));
+                conn.setReadTimeout(Math.max(conn.getReadTimeout(), 300000));
+            }
             if (isCline) attachInferenceConnection(conn, request);
             conn.setRequestProperty("Content-Type", "application/json");
 
@@ -26296,8 +26303,10 @@ public class GatewayServer extends NanoHTTPD {
     private synchronized String addProviderAccount(String providerId,String name,String token) {return addProviderAccount(providerId,name,token,false);}
     private synchronized String addProviderAccount(String providerId, String name, String token, boolean force) {
         if("workbuddy".equals(providerId) || "workbuddy-ai".equals(providerId)) {
-            try { return addWorkBuddyAccount(providerId,new JSONObject().put("name",name).put("token",token)
-                    .put("type","workbuddy-ai".equals(providerId) || token.startsWith("ck_") || token.startsWith("pt_")?"api":"token")); }
+            try { JSONObject imported=new JSONObject().put("name",name).put("token",token)
+                    .put("type","workbuddy-ai".equals(providerId) || token.startsWith("ck_") || token.startsWith("pt_")?"api":"token");
+                if("workbuddy-ai".equals(providerId)) imported.put("domain","www.workbuddy.ai");
+                return addWorkBuddyAccount(providerId,imported); }
             catch(Exception rejected){return "err";}
         }
         try {

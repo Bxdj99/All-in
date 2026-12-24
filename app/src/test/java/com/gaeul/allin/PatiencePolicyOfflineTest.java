@@ -8,7 +8,8 @@ public final class PatiencePolicyOfflineTest {
  static JSONObject read(GatewayServer s) throws Exception { return new JSONObject(new String(s.serve(RoutingSetupOfflineTest.request("127.0.0.1","/api/resilience","GET","",null)).getData().readAllBytes(),"UTF-8")); }
  static int save(GatewayServer s,JSONObject settings,String token) { return s.serve(RoutingSetupOfflineTest.request("127.0.0.1","/api/resilience","POST",new JSONObject().put("settings",settings).put("expectedStateToken",token).toString(),null)).getStatus().getRequestStatus(); }
  public static void main(String[]args) throws Exception {
-  check(PatiencePolicy.parse(null).patienceMillis==0&&!PatiencePolicy.parse(null).heartbeat,"default off");
+  check(PatiencePolicy.parse(null).patienceMillis==0&&PatiencePolicy.parse(null).heartbeat,"heartbeat default on");
+  check(!PatiencePolicy.parse(new JSONObject("{\"heartbeat\":false}")).heartbeat,"explicit heartbeat off respected");
   for(String bad:new String[]{"{\"patienceMillis\":-1}","{\"patienceMillis\":60001}","{\"patienceMillis\":\"20\"}","{\"patienceMillis\":1.5}","{\"heartbeat\":1}","{\"unknown\":true}"}) try { PatiencePolicy.parse(new JSONObject(bad));throw new AssertionError(bad); } catch(IllegalArgumentException expected) { }
   check(PatiencePolicy.rejection("p",429,"{\"error\":{\"code\":\"rate_limit_error\"}}"),"explicit rate");
   check(PatiencePolicy.rejection("p",503,"{\"error\":{\"type\":\"overloaded_error\"}}"),"explicit overload");

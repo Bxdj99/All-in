@@ -12,13 +12,13 @@ public final class PatiencePolicy {
         this.patienceMillis=patienceMillis; this.heartbeat=heartbeat;
     }
     public static PatiencePolicy parse(JSONObject json) {
-        if(json==null) return new PatiencePolicy(0,false);
+        if(json==null) return new PatiencePolicy(0,true); // SSE heartbeat on by default: slow first-token upstreams (e.g. Raccoon thinking) otherwise look dead to clients and time out; explicit heartbeat:false still disables it.
         Iterator<String> fields=json.keys();
         while(fields.hasNext()) if(!Arrays.asList("patienceMillis","heartbeat").contains(fields.next())) throw new IllegalArgumentException("unknown resilience field");
         Object ms=json.opt("patienceMillis"), beat=json.opt("heartbeat");
         if(ms!=null && (!(ms instanceof Integer || ms instanceof Long) || ((Number)ms).longValue()<0 || ((Number)ms).longValue()>60000)) throw new IllegalArgumentException("invalid patienceMillis");
         if(beat!=null && !(beat instanceof Boolean)) throw new IllegalArgumentException("invalid heartbeat");
-        return new PatiencePolicy(ms==null?0:((Number)ms).intValue(),Boolean.TRUE.equals(beat));
+        return new PatiencePolicy(ms==null?0:((Number)ms).intValue(),beat==null||Boolean.TRUE.equals(beat));
     }
     public JSONObject json() { return new JSONObject().put("patienceMillis",patienceMillis).put("heartbeat",heartbeat); }
     /** Explicit structured overload codes are evidence of rejection, unlike generic HTTP 503. */

@@ -7000,6 +7000,7 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
           <div class="pv-dock">
             <div class="pv-primary-row">
               <button type="button" class="btn pv-btn-cta" onclick="triggerPlatformLogin('workbuddy-ai')"><span class="pv-btn-ico" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><span>登录账号</span></button>
+              <button type="button" class="btn pv-btn-glass" onclick="promptWorkBuddyAiApiKey()"><span class="pv-btn-label">API Key 登录</span></button>
               <button type="button" class="btn pv-btn-glass" data-account-file-action="import" onclick="promptImportAccount('workbuddy-ai')"><span class="pv-btn-ico" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg></span><span class="pv-btn-label">导入账号</span></button>
             </div>
             <div class="pv-util-dock">
@@ -23606,6 +23607,23 @@ async function removeCustomProvider(id) {
         const region = providerId === 'workbuddy-ai' ? 'global' : providerId === 'workbuddy' ? 'cn' : providerId;
         startInAppPhoneLogin(region);
       }
+    }
+
+    async function promptWorkBuddyAiApiKey(force, preset) {
+      const raw = preset || prompt('请输入 WorkBuddy AI (国际版) API Key（在 www.workbuddy.ai → 个人中心 → API Keys 创建）：');
+      if (!raw || !raw.trim()) return;
+      const token = raw.trim().replace(/^Bearer\s+/i, '');
+      showToast('正在加入 WorkBuddy AI 账号池…');
+      try {
+        const res = await fetch(API_BASE + '/api/auth/workbuddy-ai/add', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ provider: 'workbuddy-ai', name: 'WorkBuddy AI API Key', token, force: !!force })
+        });
+        const data = await res.json();
+        if (data.ok) { showToast('WorkBuddy AI 账号已入池，可直接签到与对话'); await loadConfig(); }
+        else if (data.duplicate) showDupAccountModal('workbuddy-ai', data, () => promptWorkBuddyAiApiKey(true, token));
+        else alert('入池失败: ' + errText(data.error));
+      } catch (e) { alert('入池异常: ' + errText(e, '请检查网关状态')); }
     }
 
     async function promptPasteDoubaoCookie() {
