@@ -5536,7 +5536,17 @@ public class GatewayServer extends NanoHTTPD {
                 request.conversationRotationSlots.put(ref,slots);
                 return (int)Math.floorMod(ordinal,(long)accounts.size());
             }
-            return nextAccountIndex(id,accounts.size());
+            // Rotate must not blindly alternate onto an account known to be
+            // cooling (quota/restricted): skip it while another is available.
+            int start=nextAccountIndex(id,accounts.size());
+            for(int step=0;step<accounts.size();step++) {
+                int i=(start+step)%accounts.size();
+                RouteTarget t=new RouteTarget();t.providerId=id;t.account=accounts.get(i);
+                t.apiKey=storedAccess(t.account);t.upstreamModel=model;
+                t.baseUrl=provider.optString("baseUrl","");t.protocol=provider.optString("protocol","openai");
+                if(!isResting(t) && raccoonAccountRestRemaining(t,System.currentTimeMillis())<=0) return i;
+            }
+            return start;
         }
         List<AccountRoutingPolicy.Seat> seats=new ArrayList<>();List<Integer> indices=new ArrayList<>();
         for(int i=0;i<accounts.size();i++) {
@@ -19515,6 +19525,28 @@ public class GatewayServer extends NanoHTTPD {
         }
         return text != null && text.contains("[200109]");
     }
+    /**
+     * A complete structured Raccoon refusal that is specific to this account
+     * (points exhausted 1000007, throughput limit, temporary restriction 200109)
+     * proves no inference ran on it, so the pool may fall back to another
+     * account instead of returning the refusal to the client. Ambiguous or
+     * truncated errors keep the stop-fallback fence.
+     */
+    static boolean isRaccoonAccountRefusal(int status, JSONObject json, String text) {
+        if (isRaccoonRestricted200109(status, json, text)) return true;
+        String code = "";
+        if (json != null) {
+            Object top = json.opt("code");
+            if (top != null && top != JSONObject.NULL) code = String.valueOf(top).trim();
+            JSONObject err = json.optJSONObject("error");
+            if (err != null) {
+                Object nested = err.opt("code");
+                if (nested != null && nested != JSONObject.NULL) code = String.valueOf(nested).trim();
+            }
+        }
+        if ("1000007".equals(code) || "user_model_rate_limited".equals(code)) return true;
+        return text != null && (text.contains("积分余额不足") || text.contains("[1000007]"));
+    }
     private static final String RACCOON_EPHEMERAL_SALT = java.util.UUID.randomUUID().toString();
     private static String raccoonUuidish(byte[] digest) {
         byte[] b = java.util.Arrays.copyOf(digest, 16);
@@ -21336,6 +21368,7 @@ public class GatewayServer extends NanoHTTPD {
             // ---------- 失败：把上游错误体读全，交给 retryable 判定 ----------
             if (!okStatus) {
                 String errBody;
+                boolean raccoonAccountRefusal=false;
                 if(preReadError!=null) errBody=preReadError;
                 else if("raccoon".equals(target.providerId)) {
                     if(raccoonError==null) raccoonError=readRaccoonHttpResponse(conn,65536);
@@ -21351,9 +21384,18 @@ public class GatewayServer extends NanoHTTPD {
                                 .put("resets_at", resetsAtSec)).toString();
                     } else {
                         errBody=raccoonError.json==null ? "{\"error\":{\"message\":\"Upstream error unavailable or truncated [REDACTED]\"}}" : safeUpstreamErrorJson(raccoonError.text,target);
+                        // Per-account refusal (e.g. 1000007 points exhausted on this
+                        // account only): rest this account and let the pool fall
+                        // back to another account in the same request.
+                        if(raccoonError.complete && isRaccoonAccountRefusal(statusCode, raccoonError.json, raccoonError.text)) {
+                            restRaccoonAccount(target, REST_QUOTA_MS);
+                            raccoonAccountRefusal=true;
+                        }
                     }
+                    if(raccoonError.complete && isRaccoonRestricted200109(statusCode, raccoonError.json, raccoonError.text))
+                        raccoonAccountRefusal=true;
                 } else errBody=readUpstreamError(conn, target, out, maskSession, statusCode);
-                if("raccoon".equals(target.providerId)) out.stopFallback=true;
+                if("raccoon".equals(target.providerId) && !raccoonAccountRefusal) out.stopFallback=true;
                 if("zcode".equals(target.providerId)) {
                     if((statusCode == 401 || statusCode == 403) && target.account != null && ZCodeAuth.hasPatLocation(target.account)) {
                         ZCodeAuth.evictProjectToken(target.account, target.apiKey);
