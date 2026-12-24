@@ -550,11 +550,21 @@ public class GatewayServer extends NanoHTTPD {
                 || "/api/web/auth/v1/user_info".equals(path)
                 || RaccoonAccountService.billsPathAllowed(path)
                 || "/api/web/auth/v1/devices_current_heartbeat".equals(path)
-                || "/api/web/desktop/v1/login/points/grant".equals(path);
+                || "/api/web/desktop/v1/login/points/grant".equals(path)
+                || "/api/web/points/v2/daily-claim/prepare".equals(path)
+                || "/api/web/points/v2/daily-claim".equals(path);
     }
     private RaccoonAccountService raccoonApi(String accountId,String token) {
         return new RaccoonAccountService(new RaccoonAccountService.Transport() {
             private String activeToken=token; private boolean refreshed;
+            public JSONObject requestBody(String method,String path,boolean desktop,JSONObject body) throws IOException {
+                if(!raccoonPathAllowed(path) || !"POST".equals(method)) throw new IOException("Invalid account operation");
+                if(activeToken==null || activeToken.isEmpty()) throw new IOException("Invalid token");
+                RaccoonHttpResponse response=sendRaccoonAccountRequest(method,path,desktop,activeToken,body==null?"{}":body.toString());
+                CheckinEvidence.reply(response.status,response.json==null?"":response.json.optString("code",""));
+                if(!response.complete || response.json==null) throw new IOException("Raccoon upstream response incomplete");
+                return response.json;
+            }
             public JSONObject request(String method,String path,boolean desktop) throws IOException {
                 if(!raccoonPathAllowed(path) || !("GET".equals(method)||"POST".equals(method))) throw new IOException("Invalid account operation");
                 if(activeToken==null || activeToken.isEmpty() || activeToken.matches(".*[\\x00-\\x20\\x7f].*")) throw new IOException("Invalid token");
@@ -577,6 +587,9 @@ public class GatewayServer extends NanoHTTPD {
         });
     }
     private RaccoonHttpResponse sendRaccoonAccountRequest(String method,String path,boolean desktop,String token) throws IOException {
+        return sendRaccoonAccountRequest(method,path,desktop,token,null);
+    }
+    private RaccoonHttpResponse sendRaccoonAccountRequest(String method,String path,boolean desktop,String token,String jsonBody) throws IOException {
         HttpURLConnection connection=openVendorConnection(RACCOON_ORIGIN+path);
         try {
             connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(15000); connection.setReadTimeout(15000);
@@ -590,6 +603,7 @@ public class GatewayServer extends NanoHTTPD {
                     connection.setRequestProperty("X-Raccoon-Language", "zh");
                 }
             }
+            if(jsonBody!=null){connection.setDoOutput(true);connection.setRequestProperty("Content-Type","application/json");byte[] payload=jsonBody.getBytes(java.nio.charset.StandardCharsets.UTF_8);connection.setFixedLengthStreamingMode(payload.length);try(java.io.OutputStream out=connection.getOutputStream()){out.write(payload);}}
             return readRaccoonHttpResponse(connection,RACCOON_MAX_RESPONSE_BYTES);
         } finally { connection.disconnect(); }
     }
@@ -4060,6 +4074,7 @@ public class GatewayServer extends NanoHTTPD {
     private void closeTrae() { if(traeControl!=null) traeControl.close(); }
     private volatile CheckinCenter dailyCheckin;
     private CheckinCenter.Transport checkinTransportForTests;
+    private final java.util.Map<String,Object[]> raccoonClaimTokens=new java.util.concurrent.ConcurrentHashMap<>();
     void setCheckinTransportForTests(CheckinCenter.Transport transport){checkinTransportForTests=transport;}
     private synchronized CheckinCenter checkinCenter() {
         if(dailyCheckin==null) dailyCheckin=new CheckinCenter(new CheckinCenter.Host() {
@@ -4184,6 +4199,22 @@ public class GatewayServer extends NanoHTTPD {
                 String id=body.optString("accountId"), campaign=body.optString("campaignId");
                 if(id.isEmpty()||campaign.isEmpty()||body.length()!=2)throw new IllegalArgumentException("Qoder account and campaign required");
                 return jsonResponse(checkinCenter().qoderCampaign(id,campaign));
+            }
+            if("/api/checkin/raccoon-captcha/prepare".equals(uri)) {
+                String id=body.optString("accountId"); if(id.isEmpty()||body.length()!=1)throw new IllegalArgumentException("account required");
+                synchronized(accountOperationLock){JSONObject fresh=ensureRaccoonToken(id,null,0);if(fresh==null)throw new IOException("account unavailable");
+                JSONObject prep=raccoonApi(id,storedAccess(fresh)).prepareDailyClaim();
+                raccoonClaimTokens.put(id,new Object[]{prep.optString("claimToken"),System.currentTimeMillis()+300000L});
+                return jsonResponse(new JSONObject().put("ok",true).put("points",prep.optLong("points",300)).put("businessDate",prep.optString("businessDate","")));}
+            }
+            if("/api/checkin/raccoon-captcha/submit".equals(uri)) {
+                String id=body.optString("accountId"),param=body.optString("captchaParam");
+                if(id.isEmpty()||param.isEmpty()||param.length()>8192||body.length()!=2)throw new IllegalArgumentException("captcha required");
+                Object[] held=raccoonClaimTokens.remove(id);
+                if(held==null||(Long)held[1]<System.currentTimeMillis())return jsonResponse(new JSONObject().put("ok",false).put("outcome","captcha").put("message","领取令牌已过期，请重新获取验证码"));
+                synchronized(accountOperationLock){JSONObject fresh=ensureRaccoonToken(id,null,0);if(fresh==null)throw new IOException("account unavailable");
+                JSONObject result=raccoonApi(id,storedAccess(fresh)).claimDailyWithCaptcha((String)held[0],param,System.currentTimeMillis());
+                return jsonResponse(result.put("ok",true));}
             }
             if("/api/checkin/run".equals(uri)) {
                 for(Iterator<String> it=body.keys();it.hasNext();)if(!Arrays.asList("provider","accountId").contains(it.next()))return errorResponse(400,"unsupported checkin field");
