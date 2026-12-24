@@ -251,6 +251,7 @@ public final class RaccoonAccountService {
             // so daily points were never auto-claimed. Try the grant first,
             // then verify from the official bill; only if still unclaimed does
             // the user need to finish human verification on the official page.
+            try { get("POST", "/api/web/auth/v1/devices_current_heartbeat", true); } catch (IOException ignored) { }
             try { claimDesktopOnboarding(); } catch (IOException ignored) { }
             CheckinEvidence.confirm();
             Bills afterGrant; try { afterGrant = readBills(); } catch (IOException error) { return CheckinEvidence.failure(error); }
