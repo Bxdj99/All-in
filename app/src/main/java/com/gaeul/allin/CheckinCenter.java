@@ -156,7 +156,12 @@ final class CheckinCenter implements AutoCloseable {
                 if(previous!=null&&fp.equals(previous.optString("fingerprint"))&&day(now).equals(previous.optString("day"))) {
                     JSONObject normalizedPrevious=normalized(provider,previous);String state=normalizedPrevious.optString("outcome","unknown");
                     if("running".equals(state))state="unknown";
-                    if(previous.optBoolean("retryBlocked",false)||!java.util.Arrays.asList("failed","inactive","idle","not_checked","captcha").contains(state) || previous.optLong("nextAt",Long.MAX_VALUE)>now) {
+                    // Manual tap must re-query upstream even inside the automatic
+                    // backoff window: an early-morning "inactive" (activity not yet
+                    // open at 00:05) otherwise blocks the user for 30 minutes while
+                    // the official status already reports active. Terminal/confirmed
+                    // and retryBlocked records stay fenced for the day.
+                    if(previous.optBoolean("retryBlocked",false)||!java.util.Arrays.asList("failed","inactive","idle","not_checked","captcha").contains(state) || (automatic&&previous.optLong("nextAt",Long.MAX_VALUE)>now)) {
                         JSONObject cached=normalizedPrevious.put("outcome",state).put("reused",true);
                         if(confirmed(cached))cached.put("message","今日已签到，无需重复签到").put("repeated",true);
                         return cached;
@@ -192,7 +197,7 @@ final class CheckinCenter implements AutoCloseable {
             }
             catch(Exception failed) { result=CheckinEvidence.failure(failed); }
             long finished=clock.now();String state=result.optString("outcome");result.put("at",finished).put("day",day(now)).put("fingerprint",fp).put("automatic",automatic).put("actionAt",now).put("actionAutomatic",automatic);
-            result.put("nextAt",Arrays.asList("failed","inactive","captcha").contains(state)?Math.min(nextDay(now),finished+30*60000L):nextDay(now));
+            result.put("nextAt",Arrays.asList("failed","captcha").contains(state)?Math.min(nextDay(now),finished+30*60000L):"inactive".equals(state)?Math.min(nextDay(now),finished+5*60000L):nextDay(now));
             synchronized(host.lock()) {
                 live();JSONObject current=account(host.config(),provider,id);
                 if(current==null||!fp.equals(fingerprint(current))
