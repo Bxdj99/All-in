@@ -15370,7 +15370,7 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
     function checkinText(tag,text,cls){const n=document.createElement(tag);if(cls)n.className=cls;n.textContent=text;return n;}
     function checkinTime(value){if(!Number.isFinite(value)||value<=0)return '';try{return new Date(value).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'});}catch(e){return '';}}
     function checkinPresentation(a) {
-      const states={auth_required:'登录失效',not_checked:'尚未签到',idle:'待签到',running:'处理中',claimed:'已领取',done:'今日已完成',refreshed:'额度已刷新',inactive:'活动未开放',ineligible:'暂无领取资格',captcha:'需要验证码',available:'每日额度可用',unknown:'等待官方确认',failed:'暂时无法查询',unsupported:'暂不支持'};
+      const states={auth_required:'登录失效',not_checked:'尚未签到',idle:'待签到',running:'处理中',claimed:'已领取',done:'今日已完成',refreshed:'额度已刷新',inactive:'不在签到活动内',ineligible:'暂无领取资格',captcha:'需要验证码',available:'每日额度可用',unknown:'等待官方确认',failed:'暂时无法查询',unsupported:'暂不支持'};
       let label=states[a.outcome]||'等待官方确认',message=String(a.message||'等待签到');
       let tone=['claimed','done','refreshed'].includes(a.outcome)?'success':['unknown','captcha','failed'].includes(a.outcome)?'warn':'neutral';
       if(a.outcome==='unknown') {
@@ -18605,7 +18605,7 @@ async function removeCustomProvider(id) {
         const url = action === 'checkin' ? '/api/trae/checkin' : '/api/trae/checkin-status?accountId=' + encodeURIComponent(id);
         const options = action === 'checkin' ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({accountId:id})} : undefined;
         const response = await fetch(API_BASE + url, options), data = await response.json();
-        if (status) status.textContent = data.ok ? ('结果：' + ({status: data.status && data.status.checked_in ? '今日已签到' : '今日未签到',done:'今日已签到',inactive:'签到活动未开放',unknown:'结果尚未确认，请查询状态',ineligible:'上游拒绝领取，请稍后查看',rejected:'领取被拒绝'}[data.outcome] || '结果未知') + (typeof data.credits === 'number' ? ' · 积分 ' + data.credits : '')) : ('操作失败：' + errText(data.error));
+        if (status) status.textContent = data.ok ? ('结果：' + ({status: data.status && data.status.checked_in ? '今日已签到' : '今日未签到',done:'今日已签到',inactive:'签到不在签到活动内',unknown:'结果尚未确认，请查询状态',ineligible:'上游拒绝领取，请稍后查看',rejected:'领取被拒绝'}[data.outcome] || '结果未知') + (typeof data.credits === 'number' ? ' · 积分 ' + data.credits : '')) : ('操作失败：' + errText(data.error));
       } catch (_) { if (status) status.textContent = '请求失败，请检查网关连接'; }
       finally { traeCheckinBusy = false; }
     }
