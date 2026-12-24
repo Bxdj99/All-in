@@ -38,13 +38,23 @@ public final class RaccoonAccountServiceOfflineTest {
         m=new Mock().add("{\"data\":{\"items\":["+old+"]}}").add("{}").add("{\"data\":{\"items\":["+old+","+fresh+","+fresh+"]}}");
         JSONObject r=new RaccoonAccountService(m).checkIn(1794096000000L);
         ok(r.optString("outcome").equals("claimed") && r.optLong("credit")==20 && m.calls==3);
+        // claimable: auto-try desktop grant first, verify bill, then captcha+actionUrl
         m = new Mock().add("{\"data\":{\"items\":[" + old + "]}}")
-                .add("{\"data\":{\"daily_point_claim\":{\"enabled\":true,\"status\":\"claimable\",\"captcha_token\":\"do-not-display\"}}}");
+                .add("{\"data\":{\"daily_point_claim\":{\"enabled\":true,\"status\":\"claimable\",\"captcha_token\":\"do-not-display\"}}}") 
+                .add("{\"data\":{\"granted\":false}}")
+                .add("{\"data\":{\"items\":[" + old + "]}}");
         r = new RaccoonAccountService(m).checkIn(1794096000000L);
-        ok("captcha".equals(r.optString("outcome")) && !r.optBoolean("verified") && !r.optBoolean("claimPossible")
+        ok("captcha".equals(r.optString("outcome")) && !r.optBoolean("verified")
                 && "official_daily_claim_required".equals(r.optString("reasonCode")) && !r.has("credit")
-                && r.optString("message").contains("官方客户端") && !r.toString().contains("do-not-display")
-                && m.calls == 2 && m.last.equals("GET /api/web/office/v3/setting_info"));
+                && r.optString("actionUrl").contains("xiaohuanxiong.com") && !r.toString().contains("do-not-display")
+                && m.calls == 4);
+        // claimable + grant lands daily bill -> claimed automatically
+        m = new Mock().add("{\"data\":{\"items\":[" + old + "]}}")
+                .add("{\"data\":{\"daily_point_claim\":{\"enabled\":true,\"status\":\"claimable\"}}}") 
+                .add("{\"data\":{\"granted\":true,\"popup\":{\"points\":20}}}")
+                .add("{\"data\":{\"items\":[" + old + "," + fresh + "]}}");
+        r = new RaccoonAccountService(m).checkIn(1794096000000L);
+        ok("claimed".equals(r.optString("outcome")) && r.optBoolean("verified") && r.optLong("credit")==20 && m.calls == 4);
         m = new Mock().add("{\"data\":{\"items\":[" + old + "]}}")
                 .add("{\"data\":{\"daily_point_claim\":{\"enabled\":true,\"status\":\"claimed\"}}}")
                 .add("{\"data\":{\"items\":[" + old + "]}}");
