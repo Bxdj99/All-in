@@ -20,6 +20,10 @@ public final class RaccoonAccountService {
     public interface Transport {
         /** Return complete JSON; throw Failure on HTTP errors. Do not follow redirects with credentials. */
         JSONObject request(String method, String path, boolean desktopHeaders) throws IOException;
+        /** POST with a JSON body; default keeps old transports working. */
+        default JSONObject requestBody(String method, String path, boolean desktopHeaders, JSONObject body) throws IOException {
+            return request(method, path, desktopHeaders);
+        }
     }
     public static final class Failure extends IOException {
         public final boolean expired;
@@ -261,7 +265,7 @@ public final class RaccoonAccountService {
                     .put("message", "已自动领取每日积分，官方账单已确认到账");
             if (billResult(afterGrant, nowMillis).optBoolean("verified")) return billResult(afterGrant, nowMillis);
             return known.put("outcome", "captcha").put("reasonCode", "official_daily_claim_required")
-                    .put("actionUrl", "https://xiaohuanxiong.com/work/home")
+                    .put("actionUrl", "https://xiaohuanxiong.com/work/home").put("captchaEntry", true)
                     .put("message", "已自动尝试领取，官方仍要求完成人机验证：点开官方页面领取每日积分并完成验证，到账后可在这里查询状态。");
         }
         CheckinEvidence.confirm();
@@ -270,6 +274,44 @@ public final class RaccoonAccountService {
         if(added>0)return result.put("outcome","claimed").put("verified",true).put("credit",added).put("message","官方新增账单已确认签到奖励到账");
         if(result.optBoolean("verified"))return result;
         return result.put("reasonCode","claim_not_confirmed").put("message","请求已完成，但账单还没有可核验的今日奖励。可稍后查询状态；今天不会重复领取。");
+    }
+    /** Step 1 of manual captcha claim: official prepare returns a one-time claim_token. */
+    public JSONObject prepareDailyClaim() throws IOException {
+        JSONObject data = get("POST", "/api/web/points/v2/daily-claim/prepare", false);
+        String token = data.optString("claim_token", "");
+        if (token.isEmpty()) throw new Failure("Raccoon claim_token missing", false);
+        JSONObject out = new JSONObject().put("claimToken", token);
+        Long pts = points(data, "points"); if (pts != null) out.put("points", pts);
+        String date = data.optString("business_date", ""); if (!date.isEmpty()) out.put("businessDate", date);
+        return out;
+    }
+    /** Step 2: submit the Aliyun captchaVerifyParam the user produced in the panel. */
+    public JSONObject claimDailyWithCaptcha(String claimToken, String captchaParam, long nowMillis) throws IOException {
+        if (claimToken == null || claimToken.isEmpty() || captchaParam == null || captchaParam.isEmpty() || captchaParam.length() > 8192)
+            throw new Failure("Raccoon captcha param missing", false);
+        CheckinEvidence.prepare(); CheckinEvidence.query();
+        Bills before; try { before = readBills(); } catch (IOException e) { return CheckinEvidence.failure(e); }
+        JSONObject known = billResult(before, nowMillis);
+        if (known.optBoolean("verified")) return known;
+        CheckinEvidence.claim();
+        JSONObject body = new JSONObject().put("claim_token", claimToken).put("captcha_param", captchaParam);
+        JSONObject raw = transport.requestBody("POST", "/api/web/points/v2/daily-claim", false, body);
+        if (raw == null) throw new Failure("Raccoon response missing", false);
+        long code = raw.optLong("code", -1);
+        if (code == 1000201) return known.put("outcome", "captcha").put("reasonCode", "captcha_invalid")
+                .put("message", "验证码未通过，请重新拖动滑块再提交。");
+        if (code != 0 && code != 1000204) throw new Failure("Raccoon API error " + code, code == 200001 || code == 200003);
+        CheckinEvidence.confirm();
+        Bills after; try { after = readBills(); } catch (IOException e) { return CheckinEvidence.failure(e); }
+        long added = after.today(nowMillis, before.items.keySet());
+        JSONObject result = billResult(after, nowMillis).put("claimPossible", true);
+        if (added > 0) return result.put("outcome", "claimed").put("verified", true).put("credit", added)
+                .put("message", "验证码领取成功，官方账单已确认每日积分到账");
+        if (result.optBoolean("verified")) return result;
+        if (code == 1000204) return result.put("outcome", "done").put("verified", true)
+                .put("message", "官方提示今日每日积分已领取");
+        return result.put("reasonCode", "claim_not_confirmed")
+                .put("message", "验证码已提交，但账单还没有可核验的今日奖励。可稍后查询状态。");
     }
     public JSONObject checkinStatus(long nowMillis) throws IOException {
         CheckinEvidence.prepare();CheckinEvidence.query();return billResult(readBills(),nowMillis);
