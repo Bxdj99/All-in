@@ -8,7 +8,7 @@ import java.util.Map;
 
 /** Fixed site per account. A claim is never replayed after an uncertain response. */
 final class WorkBuddyCheckin {
-    static final String STATUS="/v2/billing/meter/checkin-status", CLAIM="/v2/billing/meter/daily-checkin";
+    static final String STATUS="/v2/billing/meter/checkin-activity-status", CLAIM="/v2/billing/meter/daily-checkin";
     private WorkBuddyCheckin() { }
     private static final class Reply { int http, code; String msg=""; JSONObject data; }
     static boolean eligible(String provider,JSONObject a) {
