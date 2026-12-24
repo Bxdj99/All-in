@@ -549,6 +549,7 @@ public class GatewayServer extends NanoHTTPD {
         return "/api/web/points/v1/balance".equals(path) || "/api/web/office/v3/setting_info".equals(path)
                 || "/api/web/auth/v1/user_info".equals(path)
                 || RaccoonAccountService.billsPathAllowed(path)
+                || "/api/web/auth/v1/devices_current_heartbeat".equals(path)
                 || "/api/web/desktop/v1/login/points/grant".equals(path);
     }
     private RaccoonAccountService raccoonApi(String accountId,String token) {
