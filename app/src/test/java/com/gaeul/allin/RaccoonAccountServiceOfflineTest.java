@@ -13,6 +13,11 @@ public final class RaccoonAccountServiceOfflineTest {
             if (r instanceof IOException) throw (IOException)r;
             return (JSONObject)r;
         }
+        public JSONObject requestBody(String method, String path, boolean headers, JSONObject body) throws IOException {
+            calls++; last=method+" "+path+" "+body; desktop=headers; Object r=responses.remove();
+            if (r instanceof IOException) throw (IOException)r;
+            return (JSONObject)r;
+        }
         Mock add(String json) { responses.add(new JSONObject(json)); return this; }
         Mock fail(boolean expired) { responses.add(new RaccoonAccountService.Failure("mock",expired)); return this; }
     }
@@ -71,6 +76,17 @@ public final class RaccoonAccountServiceOfflineTest {
         for(int i=0;i<20;i++) { if(i>0) page.append(','); page.append("{\"bill_id\":\"").append(i).append("\"}"); }
         m=new Mock().add("{\"data\":{\"items\":["+page+"]}}").add("{\"data\":{\"items\":["+page+"]}}");
         ok(new RaccoonAccountService(m).checkIn(1794096000000L).optString("outcome").equals("unknown"));
+        // manual captcha entry: prepare -> user slider -> submit -> bill confirms
+        m=new Mock().add("{\"data\":{\"claim_token\":\"tok-1\",\"points\":300}}");
+        r=new RaccoonAccountService(m).prepareDailyClaim();
+        ok("tok-1".equals(r.optString("claimToken")) && r.optLong("points")==300);
+        m=new Mock().add("{\"data\":{\"items\":["+old+"]}}").add("{\"code\":1000201}");
+        r=new RaccoonAccountService(m).claimDailyWithCaptcha("tok-1","dummy",1794096000000L);
+        ok("captcha".equals(r.optString("outcome")) && "captcha_invalid".equals(r.optString("reasonCode")));
+        m=new Mock().add("{\"data\":{\"items\":["+old+"]}}").add("{\"code\":0,\"data\":{\"status\":\"claimed\"}}")
+                .add("{\"data\":{\"items\":["+old+","+fresh+"]}}");
+        r=new RaccoonAccountService(m).claimDailyWithCaptcha("tok-1","verify-param",1794096000000L);
+        ok("claimed".equals(r.optString("outcome")) && r.optBoolean("verified") && r.optLong("credit")==20);
         System.out.println("RaccoonAccountServiceOfflineTest passed");
     }
 }
