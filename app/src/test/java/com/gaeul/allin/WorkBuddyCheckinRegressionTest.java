@@ -57,13 +57,23 @@ public final class WorkBuddyCheckinRegressionTest {
         check(WorkBuddyCheckin.checkin("workbuddy",WorkBuddyAllowanceRegressionTest.account("a").put("type","api"),url->{count.n++;throw new AssertionError();}).getString("outcome").equals("ineligible")&&count.n==0,"no static-key claim");
         r=WorkBuddyCheckin.checkin("workbuddy",WorkBuddyAllowanceRegressionTest.account("a"),url->new Conn(url,new JSONObject().put("code",0.5).put("data",new JSONObject().put("active",true).put("todayCheckedIn",false))));check(r.getString("outcome").equals("failed"),"fractional business code rejected");
 
-        // allin-go parity: international API-Key account, empty domain, raw checkin-status, code 10001
+        // allin-go parity: international API-Key account, empty domain, raw activity status, code 10001
         JSONObject aiKey=new JSONObject(ai.toString()).put("type","api").put("domain","").put("access","ck_fixture");
         check(CheckinCenter.eligible("workbuddy-ai",aiKey),"AI API-Key empty-domain eligible");
         calls.clear();r=WorkBuddyCheckin.checkin("workbuddy-ai",aiKey,url->{Conn c=new Conn(url,url.endsWith(WorkBuddyCheckin.STATUS)?new JSONObject().put("active",true).put("today_checked_in",false):env(10001,null).put("msg","签到活动未开启或已过期"));calls.add(c);return c;});
         check(r.getString("outcome").equals("inactive")&&calls.size()==2,"raw status + 10001 inactive");
-        check(calls.get(0).getURL().toString().equals("https://www.workbuddy.ai/v2/billing/meter/checkin-status"),"AI status path");
+        check(calls.get(0).getURL().toString().equals("https://www.workbuddy.ai/v2/billing/meter/checkin-activity-status"),"AI status path");
         for(Conn c:calls)check("1".equals(c.getRequestProperty("X-CodeBuddy-Request")),"X-CodeBuddy-Request header");
+
+        // Public gateways: business answers ride HTTP 400 + code 10001/1001/1002/1003, auth 401 still wins.
+        calls.clear();r=WorkBuddyCheckin.checkin("workbuddy",WorkBuddyAllowanceRegressionTest.account("a"),url->{Conn c=new Conn(url,url.endsWith(WorkBuddyCheckin.STATUS)?status(true,false):env(10001,null).put("msg","今天已签到，请明天再来"));if(url.endsWith(WorkBuddyCheckin.CLAIM))c.http=400;calls.add(c);return c;});
+        check(r.getString("outcome").equals("done")&&calls.size()==2,"HTTP400+10001 already is done, no replay");
+        calls.clear();r=WorkBuddyCheckin.checkin("workbuddy",WorkBuddyAllowanceRegressionTest.account("a"),url->{Conn c=new Conn(url,url.endsWith(WorkBuddyCheckin.STATUS)?status(true,false):env(10001,null).put("msg","企业账号不支持该操作"));if(url.endsWith(WorkBuddyCheckin.CLAIM))c.http=400;calls.add(c);return c;});
+        check(r.getString("outcome").equals("ineligible")&&calls.size()==2,"HTTP400+10001 enterprise is ineligible");
+        calls.clear();r=WorkBuddyCheckin.checkin("workbuddy",WorkBuddyAllowanceRegressionTest.account("a"),url->{Conn c=new Conn(url,env(10001,null).put("msg","签到活动未开启或已过期"));c.http=400;calls.add(c);return c;});
+        check(r.getString("outcome").equals("inactive")&&calls.size()==1,"HTTP400+10001 status inactive never claims");
+        calls.clear();r=WorkBuddyCheckin.status("workbuddy",WorkBuddyAllowanceRegressionTest.account("a"),url->{Conn c=new Conn(url,env(1002,null));c.http=400;calls.add(c);return c;});
+        check(r.getString("outcome").equals("ineligible")&&calls.size()==1,"HTTP400+1002 status ineligible");
         System.out.println("WorkBuddyCheckinRegressionTest PASS: "+checks+" checks");
     }
     static final class AtomicCounter {int n;}

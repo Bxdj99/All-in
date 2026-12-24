@@ -44,8 +44,10 @@ final class WorkBuddyCheckin {
         if(!eligible(provider,a))return new JSONObject().put("outcome","ineligible").put("message","此 WorkBuddy 版本或 API Key 不支持签到");
         Reply status;
         try {status=request(provider,a,STATUS,factory);}catch(Exception e){return CheckinEvidence.failure(e);}
-        if(status.http>=200&&status.http<300&&(status.code==1001||(status.code==10001&&alreadyMsg(status.msg))))return new JSONObject().put("outcome","done").put("verified",true);
-        if(status.http>=200&&status.http<300&&status.code==10001&&inactiveMsg(status.msg))return new JSONObject().put("outcome","inactive").put("verified",true).put("message",status.msg);
+        // Business answers may ride HTTP 400 (e.g. 10001); only a 401 auth refusal outranks the code.
+        if(status.http!=401&&(status.code==1001||(status.code==10001&&alreadyMsg(status.msg))))return new JSONObject().put("outcome","done").put("verified",true);
+        if(status.http!=401&&(status.code==1003||(status.code==10001&&inactiveMsg(status.msg))))return new JSONObject().put("outcome","inactive").put("verified",true).put("message",status.msg);
+        if(status.http!=401&&(status.code==1002||(status.code==10001&&enterpriseMsg(status.msg))))return new JSONObject().put("outcome","ineligible").put("verified",true).put("message",status.msg);
         if(status.http<200||status.http>=300||status.code!=0)return new JSONObject().put("outcome",status.http==401?"ineligible":"failed").put("safeToRetry",true).put("message","签到状态查询被上游拒绝，未发送领取请求");
         JSONObject s=status.data;if(s==null||!(s.opt("active") instanceof Boolean))return new JSONObject().put("outcome","failed").put("safeToRetry",true).put("message","签到活动状态不完整，未发送领取请求");
         if(!s.optBoolean("active"))return new JSONObject().put("outcome","inactive").put("verified",true).put("message","该账号当前不在签到活动内（上游 active=false、每日积分 0），不是接口故障");
@@ -55,11 +57,12 @@ final class WorkBuddyCheckin {
         // One mutation only. A lost answer is not permission to send the claim again.
         Reply claim;try{claim=request(provider,a,CLAIM,factory);}catch(Exception lost){return CheckinEvidence.failure(lost);}
         if(claim.http==401)return new JSONObject().put("outcome","ineligible").put("message","WorkBuddy 拒绝当前客户端领取，请在官方客户端签到");
-        if(claim.http<200||claim.http>=300)return new JSONObject().put("outcome","unknown").put("message","领取未得到可确认答复，今天不重复发送");
+        // Claimed/already/inactive answers may ride HTTP 400 + code 10001/1001/1002/1003; read the code before the HTTP gate.
         if(claim.code==1001||(claim.code==10001&&alreadyMsg(claim.msg)))return new JSONObject().put("outcome","done").put("verified",true);
-        if(claim.code==10001&&inactiveMsg(claim.msg))return new JSONObject().put("outcome","inactive").put("verified",true).put("message",claim.msg);
-        if(claim.code==1002)return new JSONObject().put("outcome","ineligible");
-        if(claim.code==1003)return new JSONObject().put("outcome","inactive");
+        if(claim.code==1003||(claim.code==10001&&inactiveMsg(claim.msg)))return new JSONObject().put("outcome","inactive").put("verified",true).put("message",claim.msg);
+        if(claim.code==1002||(claim.code==10001&&enterpriseMsg(claim.msg)))return new JSONObject().put("outcome","ineligible").put("verified",true).put("message",claim.msg);
+        if(claim.code==10001&&inFlightMsg(claim.msg))return new JSONObject().put("outcome","unknown").put("message","上游正在处理同一笔领取，今天不重复发送");
+        if(claim.http<200||claim.http>=300)return new JSONObject().put("outcome","unknown").put("message","领取未得到可确认答复，今天不重复发送");
         if(claim.code!=0)return new JSONObject().put("outcome","unknown").put("message","领取未得到成功确认，今天不重复发送");
         JSONObject result=new JSONObject().put("outcome","claimed").put("verified",true).put("evidenceType","official_claim");if(claim.data!=null){number(result,"credit",claim.data.opt("credit"));number(result,"streak",claim.data.opt("streak_days"));String message=claim.data.optString("message","");if(!message.isEmpty())result.put("message",message);}return result;
     }
@@ -68,8 +71,9 @@ final class WorkBuddyCheckin {
         if(!eligible(provider,a))return new JSONObject().put("outcome","ineligible").put("message","此版本或凭据不支持签到");
         try {
             Reply r=request(provider,a,STATUS,factory);
-            if(r.http>=200&&r.http<300&&r.code==10001&&inactiveMsg(r.msg))return new JSONObject().put("outcome","inactive").put("verified",true).put("message",r.msg);
-            if(r.http>=200&&r.http<300&&(r.code==1001||(r.code==10001&&alreadyMsg(r.msg))))return new JSONObject().put("outcome","done").put("verified",true).put("message","今日已签到，无需重复签到");
+            if(r.http!=401&&(r.code==1003||(r.code==10001&&inactiveMsg(r.msg))))return new JSONObject().put("outcome","inactive").put("verified",true).put("message",r.msg);
+            if(r.http!=401&&(r.code==1002||(r.code==10001&&enterpriseMsg(r.msg))))return new JSONObject().put("outcome","ineligible").put("verified",true).put("message",r.msg);
+            if(r.http!=401&&(r.code==1001||(r.code==10001&&alreadyMsg(r.msg))))return new JSONObject().put("outcome","done").put("verified",true).put("message","今日已签到，无需重复签到");
             if(r.http<200||r.http>=300||r.code!=0)return CheckinEvidence.failure(new IOException("status refused"));
             JSONObject data=r.data;
             if(data==null||!(data.opt("active") instanceof Boolean))return new JSONObject().put("outcome","failed").put("safeToRetry",true).put("claimPossible",false).put("message","上游签到状态缺少 active 字段，未发送领取请求");
@@ -82,5 +86,7 @@ final class WorkBuddyCheckin {
     }
     private static boolean alreadyMsg(String m){return m!=null&&(m.contains("已签到")||m.toLowerCase(java.util.Locale.ROOT).contains("already"));}
     private static boolean inactiveMsg(String m){return m!=null&&(m.contains("活动未开启")||m.contains("已过期"));}
+    private static boolean enterpriseMsg(String m){return m!=null&&m.contains("企业账号不支持");}
+    private static boolean inFlightMsg(String m){return m!=null&&m.contains("请求处理中");}
     private static void number(JSONObject out,String key,Object raw){if(!(raw instanceof Number)&&!(raw instanceof String))return;try{double n=Double.parseDouble(raw.toString());if(Double.isFinite(n)&&n>=0)out.put(key,n);}catch(Exception ignored){}}
 }
