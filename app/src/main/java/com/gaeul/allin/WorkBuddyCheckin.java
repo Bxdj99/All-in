@@ -48,7 +48,7 @@ final class WorkBuddyCheckin {
         if(status.http>=200&&status.http<300&&status.code==10001&&inactiveMsg(status.msg))return new JSONObject().put("outcome","inactive").put("verified",true).put("message",status.msg);
         if(status.http<200||status.http>=300||status.code!=0)return new JSONObject().put("outcome",status.http==401?"ineligible":"failed").put("safeToRetry",true).put("message","签到状态查询被上游拒绝，未发送领取请求");
         JSONObject s=status.data;if(s==null||!(s.opt("active") instanceof Boolean))return new JSONObject().put("outcome","failed").put("safeToRetry",true).put("message","签到活动状态不完整，未发送领取请求");
-        if(!s.optBoolean("active"))return new JSONObject().put("outcome","inactive");
+        if(!s.optBoolean("active"))return new JSONObject().put("outcome","inactive").put("verified",true).put("message","该账号当前不在签到活动内（上游 active=false、每日积分 0），不是接口故障");
         Object checked=s.has("today_checked_in")?s.opt("today_checked_in"):s.opt("todayCheckedIn");
         if(!(checked instanceof Boolean))return new JSONObject().put("outcome","failed").put("safeToRetry",true).put("message","今日签到状态不完整，未发送领取请求");
         if(Boolean.TRUE.equals(checked)){JSONObject r=new JSONObject().put("outcome","done").put("verified",true);number(r,"credit",s.has("today_credit")?s.opt("today_credit"):s.opt("daily_credit"));return r;}
@@ -73,7 +73,7 @@ final class WorkBuddyCheckin {
             if(r.http<200||r.http>=300||r.code!=0)return CheckinEvidence.failure(new IOException("status refused"));
             JSONObject data=r.data;
             if(data==null||!(data.opt("active") instanceof Boolean))return new JSONObject().put("outcome","failed").put("safeToRetry",true).put("claimPossible",false).put("message","上游签到状态缺少 active 字段，未发送领取请求");
-            if(!data.optBoolean("active"))return new JSONObject().put("outcome","inactive").put("verified",true).put("message","签到活动未开放");
+            if(!data.optBoolean("active"))return new JSONObject().put("outcome","inactive").put("verified",true).put("message","该账号当前不在签到活动内（上游 active=false、每日积分 0），不是接口故障");
             Object checked=data.has("today_checked_in")?data.opt("today_checked_in"):data.opt("todayCheckedIn");
             if(!(checked instanceof Boolean))return new JSONObject().put("outcome","failed").put("safeToRetry",true).put("claimPossible",false).put("message","上游没有明确的今日签到标记，未发送领取请求");
             JSONObject out=new JSONObject().put("outcome",Boolean.TRUE.equals(checked)?"done":"not_checked").put("verified",true).put("message",Boolean.TRUE.equals(checked)?"今日已签到，无需重复签到":"今日尚未签到");
