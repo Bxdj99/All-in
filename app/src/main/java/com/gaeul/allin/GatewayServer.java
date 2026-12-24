@@ -5907,8 +5907,11 @@ public class GatewayServer extends NanoHTTPD {
                 for(String key:new String[]{"access","token","refresh","expires","lastRefresh"}) currentCredentials.remove(key);
                 if(!jsonEquivalent(expectedCredentials,currentCredentials)) throw new IOException("Raccoon account changed");
                 billingAdoptRefresh(account,current); }
+            // LLM precheck spends daily grant not headline total (live 2026-12-24: total 98/99, daily 0, all models 1000007).
             JSONObject allowance = new JSONObject().put("kind", "allowance").put("scope", "account").put("unit", "credits")
-                    .put("remaining", balance.available).put("observedAt", System.currentTimeMillis()).put("windows", new JSONArray());
+                    .put("remaining", balance.daily != null ? balance.daily : balance.available)
+                    .put("totalRemaining", balance.available)
+                    .put("observedAt", System.currentTimeMillis()).put("windows", new JSONArray());
             if (balance.daily != null) allowance.put("dailyGrantRemaining", balance.daily);
             return allowance;
         }
