@@ -246,8 +246,22 @@ public final class RaccoonAccountService {
         JSONObject dailyClaim = settings.optJSONObject("daily_point_claim");
         if (dailyClaim != null && Boolean.TRUE.equals(dailyClaim.opt("enabled"))
                 && "claimable".equals(dailyClaim.optString("status"))) {
+            // Bug fix: claimable used to return captcha immediately without ever
+            // attempting the official desktop login-points grant (no captcha),
+            // so daily points were never auto-claimed. Try the grant first,
+            // then verify from the official bill; only if still unclaimed does
+            // the user need to finish human verification on the official page.
+            try { claimDesktopOnboarding(); } catch (IOException ignored) { }
+            CheckinEvidence.confirm();
+            Bills afterGrant; try { afterGrant = readBills(); } catch (IOException error) { return CheckinEvidence.failure(error); }
+            long granted = afterGrant.today(nowMillis, before.items.keySet());
+            if (granted > 0) return billResult(afterGrant, nowMillis).put("claimPossible", true)
+                    .put("outcome", "claimed").put("verified", true).put("credit", granted)
+                    .put("message", "已自动领取每日积分，官方账单已确认到账");
+            if (billResult(afterGrant, nowMillis).optBoolean("verified")) return billResult(afterGrant, nowMillis);
             return known.put("outcome", "captcha").put("reasonCode", "official_daily_claim_required")
-                    .put("message", "请在今天 24:00 前到小浣熊官方客户端或网页版的「资源用量 → 积分明细」领取每日积分并完成验证，到账后可在这里查询状态。");
+                    .put("actionUrl", "https://xiaohuanxiong.com/work/home")
+                    .put("message", "已自动尝试领取，官方仍要求完成人机验证：点开官方页面领取每日积分并完成验证，到账后可在这里查询状态。");
         }
         CheckinEvidence.confirm();
         Bills after;try{after=readBills();}catch(IOException error){return CheckinEvidence.failure(error);}
