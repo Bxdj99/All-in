@@ -49,13 +49,21 @@ public final class WorkBuddyCheckinRegressionTest {
             check(r.getDouble("credit")==25 && r.getString("outcome").equals(done?"done":"claimed") && calls.size()==(done?1:2),"AI one grant or status only");
             for(Conn c:calls)check(WorkBuddyPolicy.AI_ELECTRON_UA.equals(c.getRequestProperty("User-Agent"))&&"www.workbuddy.ai".equals(c.getRequestProperty("X-Domain")),"AI checkin headers");
         }
-        for(String field:new String[]{"enterpriseId","tenantId","type"}){
+        for(String field:new String[]{"enterpriseId","tenantId"}){
             JSONObject invalid=new JSONObject(ai.toString()).put(field,field.equals("type")?"api":"org");
-            check(!CheckinCenter.eligible("workbuddy-ai",invalid),"AI personal OAuth only");
+            check(!CheckinCenter.eligible("workbuddy-ai",invalid),"AI personal only");
         }
         AtomicCounter count=new AtomicCounter();for(String provider:new String[]{"workbuddy-ai","unsupported"})check(WorkBuddyCheckin.checkin(provider,WorkBuddyAllowanceRegressionTest.account("a"),url->{count.n++;throw new AssertionError();}).getString("outcome").equals("ineligible"),"no unsupported origin request");
         check(WorkBuddyCheckin.checkin("workbuddy",WorkBuddyAllowanceRegressionTest.account("a").put("type","api"),url->{count.n++;throw new AssertionError();}).getString("outcome").equals("ineligible")&&count.n==0,"no static-key claim");
         r=WorkBuddyCheckin.checkin("workbuddy",WorkBuddyAllowanceRegressionTest.account("a"),url->new Conn(url,new JSONObject().put("code",0.5).put("data",new JSONObject().put("active",true).put("todayCheckedIn",false))));check(r.getString("outcome").equals("failed"),"fractional business code rejected");
+
+        // allin-go parity: international API-Key account, empty domain, raw checkin-status, code 10001
+        JSONObject aiKey=new JSONObject(ai.toString()).put("type","api").put("domain","").put("access","ck_fixture");
+        check(CheckinCenter.eligible("workbuddy-ai",aiKey),"AI API-Key empty-domain eligible");
+        calls.clear();r=WorkBuddyCheckin.checkin("workbuddy-ai",aiKey,url->{Conn c=new Conn(url,url.endsWith(WorkBuddyCheckin.STATUS)?new JSONObject().put("active",true).put("today_checked_in",false):env(10001,null).put("msg","签到活动未开启或已过期"));calls.add(c);return c;});
+        check(r.getString("outcome").equals("inactive")&&calls.size()==2,"raw status + 10001 inactive");
+        check(calls.get(0).getURL().toString().equals("https://www.workbuddy.ai/v2/billing/meter/checkin-status"),"AI status path");
+        for(Conn c:calls)check("1".equals(c.getRequestProperty("X-CodeBuddy-Request")),"X-CodeBuddy-Request header");
         System.out.println("WorkBuddyCheckinRegressionTest PASS: "+checks+" checks");
     }
     static final class AtomicCounter {int n;}

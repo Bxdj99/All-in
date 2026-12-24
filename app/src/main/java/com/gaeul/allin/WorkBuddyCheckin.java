@@ -8,14 +8,17 @@ import java.util.Map;
 
 /** Fixed site per account. A claim is never replayed after an uncertain response. */
 final class WorkBuddyCheckin {
-    static final String STATUS="/v2/billing/meter/checkin-activity-status", CLAIM="/v2/billing/meter/daily-checkin";
+    static final String STATUS="/v2/billing/meter/checkin-status", CLAIM="/v2/billing/meter/daily-checkin";
     private WorkBuddyCheckin() { }
-    private static final class Reply { int http, code; JSONObject data; }
+    private static final class Reply { int http, code; String msg=""; JSONObject data; }
     static boolean eligible(String provider,JSONObject a) {
-        if(a==null || !WorkBuddyAllowance.eligible(a) || a.optString("access",a.optString("token","")).isEmpty())return false;
-        if("workbuddy".equals(provider))return !"www.workbuddy.ai".equalsIgnoreCase(a.optString("domain"));
-        return "workbuddy-ai".equals(provider) && "oauth".equals(a.optString("type"))
-                && "www.workbuddy.ai".equalsIgnoreCase(a.optString("domain"))
+        // Align allin-go: provider id selects the site (workbuddy-ai -> www.workbuddy.ai);
+        // domain may be empty, and international API-Key accounts can check in too.
+        if(a==null || a.optString("access",a.optString("token","")).isEmpty())return false;
+        String domain=a.optString("domain","").trim().toLowerCase(java.util.Locale.ROOT);
+        if("workbuddy".equals(provider))return WorkBuddyAllowance.eligible(a) && !domain.contains("workbuddy.ai");
+        return "workbuddy-ai".equals(provider)
+                && (domain.isEmpty() || domain.contains("workbuddy.ai"))
                 && !WorkBuddyChatGatewayAdapter.isEnterpriseAccount(a) && a.optString("tenantId","").trim().isEmpty();
     }
     private static Reply request(String provider,JSONObject a,String path,WorkBuddyLogin.ConnectionFactory factory) throws Exception {
@@ -26,14 +29,14 @@ final class WorkBuddyCheckin {
         HttpURLConnection c=factory.open(origin+path);
         try {
             c.setInstanceFollowRedirects(false);c.setRequestMethod("POST");c.setConnectTimeout(5000);c.setReadTimeout(5000);
-            for(String h:new String[]{"Authorization","X-User-Id","X-Domain","X-Enterprise-Id","X-Tenant-Id","X-Product","X-IDE-Type"})if(headers.containsKey(h))c.setRequestProperty(h,headers.get(h));
-            c.setRequestProperty("User-Agent","workbuddy-ai".equals(provider)?WorkBuddyPolicy.AI_ELECTRON_UA:WorkBuddyPolicy.CN_CHECKIN_UA);c.setRequestProperty("Accept","application/json");c.setRequestProperty("Content-Type","application/json");c.setDoOutput(true);c.setFixedLengthStreamingMode(2);
+            for(String h:new String[]{"Authorization","X-API-Key","X-User-Id","X-Domain","X-Enterprise-Id","X-Tenant-Id","X-Product","X-IDE-Type"})if(headers.containsKey(h))c.setRequestProperty(h,headers.get(h));
+            c.setRequestProperty("User-Agent","workbuddy-ai".equals(provider)?WorkBuddyPolicy.AI_ELECTRON_UA:WorkBuddyPolicy.CN_CHECKIN_UA);c.setRequestProperty("Accept","application/json");c.setRequestProperty("X-CodeBuddy-Request","1");c.setRequestProperty("Accept-Language","zh-CN");c.setRequestProperty("Content-Type","application/json");c.setDoOutput(true);c.setFixedLengthStreamingMode(2);
             try(OutputStream o=c.getOutputStream()){if(CLAIM.equals(path))CheckinEvidence.claim();o.write(new byte[]{'{','}'});}
             Reply out=new Reply();out.http=c.getResponseCode();CheckinEvidence.reply(out.http,"");InputStream input=out.http>=200&&out.http<300?c.getInputStream():c.getErrorStream();
             if(input==null){out.code=-1;return out;}
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();long deadline=System.nanoTime()+5000000000L;
             try(InputStream in=input){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();if(bytes.size()+n>65536||System.nanoTime()>deadline)throw new IOException("checkin response bound");bytes.write(b,0,n);}}
-            JSONObject json=new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8));Object code=json.opt("code");if(code instanceof Number){double n=((Number)code).doubleValue();if(!Double.isFinite(n)||n!=((Number)code).longValue()||n<0||n>Integer.MAX_VALUE)throw new IOException("invalid checkin code");}else if(!(code instanceof String)||!((String)code).matches("[0-9]{1,9}"))throw new IOException("invalid checkin code");out.code=json.optInt("code",-1);CheckinEvidence.reply(out.http,Integer.toString(out.code));out.data=json.optJSONObject("data");return out;
+            JSONObject json=new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8));if(!json.has("code")&&json.opt("active") instanceof Boolean){out.code=0;out.data=json;CheckinEvidence.reply(out.http,"0");return out;}Object code=json.opt("code");if(code instanceof Number){double n=((Number)code).doubleValue();if(!Double.isFinite(n)||n!=((Number)code).longValue()||n<0||n>Integer.MAX_VALUE)throw new IOException("invalid checkin code");}else if(!(code instanceof String)||!((String)code).matches("[0-9]{1,9}"))throw new IOException("invalid checkin code");out.code=json.optInt("code",-1);CheckinEvidence.reply(out.http,Integer.toString(out.code));out.msg=json.optString("msg",json.optString("message",""));out.data=json.optJSONObject("data");return out;
         } finally {c.disconnect();}
     }
     static JSONObject checkin(String provider,JSONObject a,WorkBuddyLogin.ConnectionFactory factory) {
@@ -41,7 +44,8 @@ final class WorkBuddyCheckin {
         if(!eligible(provider,a))return new JSONObject().put("outcome","ineligible").put("message","此 WorkBuddy 版本或 API Key 不支持签到");
         Reply status;
         try {status=request(provider,a,STATUS,factory);}catch(Exception e){return CheckinEvidence.failure(e);}
-        if(status.http>=200&&status.http<300&&status.code==1001)return new JSONObject().put("outcome","done").put("verified",true);
+        if(status.http>=200&&status.http<300&&(status.code==1001||(status.code==10001&&alreadyMsg(status.msg))))return new JSONObject().put("outcome","done").put("verified",true);
+        if(status.http>=200&&status.http<300&&status.code==10001&&inactiveMsg(status.msg))return new JSONObject().put("outcome","inactive").put("verified",true).put("message",status.msg);
         if(status.http<200||status.http>=300||status.code!=0)return new JSONObject().put("outcome",status.http==401?"ineligible":"failed").put("safeToRetry",true).put("message","签到状态查询被上游拒绝，未发送领取请求");
         JSONObject s=status.data;if(s==null||!(s.opt("active") instanceof Boolean))return new JSONObject().put("outcome","failed").put("safeToRetry",true).put("message","签到活动状态不完整，未发送领取请求");
         if(!s.optBoolean("active"))return new JSONObject().put("outcome","inactive");
@@ -52,7 +56,8 @@ final class WorkBuddyCheckin {
         Reply claim;try{claim=request(provider,a,CLAIM,factory);}catch(Exception lost){return CheckinEvidence.failure(lost);}
         if(claim.http==401)return new JSONObject().put("outcome","ineligible").put("message","WorkBuddy 拒绝当前客户端领取，请在官方客户端签到");
         if(claim.http<200||claim.http>=300)return new JSONObject().put("outcome","unknown").put("message","领取未得到可确认答复，今天不重复发送");
-        if(claim.code==1001)return new JSONObject().put("outcome","done").put("verified",true);
+        if(claim.code==1001||(claim.code==10001&&alreadyMsg(claim.msg)))return new JSONObject().put("outcome","done").put("verified",true);
+        if(claim.code==10001&&inactiveMsg(claim.msg))return new JSONObject().put("outcome","inactive").put("verified",true).put("message",claim.msg);
         if(claim.code==1002)return new JSONObject().put("outcome","ineligible");
         if(claim.code==1003)return new JSONObject().put("outcome","inactive");
         if(claim.code!=0)return new JSONObject().put("outcome","unknown").put("message","领取未得到成功确认，今天不重复发送");
@@ -63,7 +68,8 @@ final class WorkBuddyCheckin {
         if(!eligible(provider,a))return new JSONObject().put("outcome","ineligible").put("message","此版本或凭据不支持签到");
         try {
             Reply r=request(provider,a,STATUS,factory);
-            if(r.http>=200&&r.http<300&&r.code==1001)return new JSONObject().put("outcome","done").put("verified",true).put("message","今日已签到，无需重复签到");
+            if(r.http>=200&&r.http<300&&r.code==10001&&inactiveMsg(r.msg))return new JSONObject().put("outcome","inactive").put("verified",true).put("message",r.msg);
+            if(r.http>=200&&r.http<300&&(r.code==1001||(r.code==10001&&alreadyMsg(r.msg))))return new JSONObject().put("outcome","done").put("verified",true).put("message","今日已签到，无需重复签到");
             if(r.http<200||r.http>=300||r.code!=0)return CheckinEvidence.failure(new IOException("status refused"));
             JSONObject data=r.data;
             if(data==null||!(data.opt("active") instanceof Boolean))return new JSONObject().put("outcome","failed").put("safeToRetry",true).put("claimPossible",false).put("message","上游签到状态缺少 active 字段，未发送领取请求");
@@ -74,5 +80,7 @@ final class WorkBuddyCheckin {
             if(Boolean.TRUE.equals(checked)){number(out,"credit",data.has("today_credit")?data.opt("today_credit"):data.opt("daily_credit"));number(out,"streak",data.opt("streak_days"));}return out;
         }catch(Exception e){return CheckinEvidence.failure(e);}
     }
+    private static boolean alreadyMsg(String m){return m!=null&&(m.contains("已签到")||m.toLowerCase(java.util.Locale.ROOT).contains("already"));}
+    private static boolean inactiveMsg(String m){return m!=null&&(m.contains("活动未开启")||m.contains("已过期"));}
     private static void number(JSONObject out,String key,Object raw){if(!(raw instanceof Number)&&!(raw instanceof String))return;try{double n=Double.parseDouble(raw.toString());if(Double.isFinite(n)&&n>=0)out.put(key,n);}catch(Exception ignored){}}
 }
