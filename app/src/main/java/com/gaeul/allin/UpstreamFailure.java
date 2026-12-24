@@ -19,6 +19,9 @@ public final class UpstreamFailure {
         if(status<=0) return new UpstreamFailure(sent?Kind.UNKNOWN_EXECUTION:Kind.NETWORK,code,false,false);
         if(status==407) return new UpstreamFailure(Kind.PROXY,code,false,false);
         if("raccoon".equals(provider) && "user_model_rate_limited".equals(code)) return new UpstreamFailure(Kind.ACCOUNT_THROUGHPUT,code,true,false);
+        // Raccoon 1000007 积分余额不足 is per-account quota (HTTP 400, Chinese text):
+        // another account in the pool may have points, so fall back, never replay same.
+        if("1000007".equals(code) || text.contains("积分余额不足")) return new UpstreamFailure(Kind.QUOTA,code,true,false);
         if(text.contains("insufficient_quota") || text.contains("balance") || text.contains("credit") || status==402) return new UpstreamFailure(Kind.QUOTA,code,true,false);
         if(status==401 || status==403) return new UpstreamFailure(Kind.AUTH,code,true,false);
         if(status==400 || status==413 || status==422) return new UpstreamFailure(Kind.REQUEST,code,false,false);
