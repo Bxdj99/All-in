@@ -113,7 +113,7 @@ final class CheckinCenter implements AutoCloseable {
         return r;
     }
     private static String label(String outcome) {
-        switch(outcome) {case "available":return "每日额度已查询，不代表领取成功";case "claimed":return "签到成功";case "done":return "今日已签到";case "refreshed":return "每日额度已刷新";case "inactive":return "签到活动未开放";case "ineligible":return "当前账号不具备领取资格";case "captcha":return "需要在供应商客户端完成验证码后领取";case "auth_required":return "登录失效或接口权限不足，请重新登录后查询";case "not_checked":return "今日尚未签到";case "failed":return "签到查询失败，请稍后重试";case "running":return "正在签到";case "unknown":return "领取结果尚未确认，今天不重复发送领取";case "account_changed":return "账号已变化，旧结果未写入新账号";default:return "等待签到";}
+        switch(outcome) {case "available":return "每日额度已查询，不代表领取成功";case "claimed":return "签到成功";case "done":return "今日已签到";case "refreshed":return "每日额度已刷新";case "inactive":return "该账号当前不在签到活动内";case "ineligible":return "当前账号不具备领取资格";case "captcha":return "需要在供应商客户端完成验证码后领取";case "auth_required":return "登录失效或接口权限不足，请重新登录后查询";case "not_checked":return "今日尚未签到";case "failed":return "签到查询失败，请稍后重试";case "running":return "正在签到";case "unknown":return "领取结果尚未确认，今天不重复发送领取";case "account_changed":return "账号已变化，旧结果未写入新账号";default:return "等待签到";}
     }
     private static JSONObject safeResult(JSONObject raw,JSONObject a) {
         if(raw==null)raw=new JSONObject();if(!raw.optBoolean("ok",true)&&!raw.has("outcome"))raw=CheckinEvidence.resultFailure(raw);String outcome=raw.optString("outcome","unknown");
