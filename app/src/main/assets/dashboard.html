@@ -15388,6 +15388,47 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
       if(['claimed','done','refreshed'].includes(a.outcome)&&a.verified!==true){label='待官方核实';tone='neutral';message='已有处理记录，但尚未取得官方成功确认；不会重复领取。';}
       return {label,message,tone};
     }
+
+    // Raccoon daily-points captcha entry: user drags the official Aliyun slider
+    // in-panel; claim_token stays server-side, only captchaVerifyParam is submitted.
+    let raccoonCaptchaAccount='';
+    function raccoonCaptchaBox(a){
+      const wrap=checkinText('div','','checkin-captcha');wrap.style.cssText='margin-top:10px;display:grid;gap:8px';
+      const tip=checkinText('p','点下面按钮获取验证码，拖动滑块完成验证后自动提交领取。','checkin-result');wrap.appendChild(tip);
+      const el=document.createElement('div');el.id='raccoon-captcha-'+a.accountId;wrap.appendChild(el);
+      const btn=checkinText('button','填验证码领取','btn btn-outline');btn.type='button';btn.id='raccoon-captcha-trigger-'+a.accountId;wrap.appendChild(btn);
+      const official=checkinText('button','去官方领取','btn');official.type='button';official.style.cssText='background:transparent;border:0;color:var(--primary);font-size:11px;text-align:left;padding:0';
+      official.onclick=()=>{if(typeof a.actionUrl==='string'&&a.actionUrl.startsWith('https://xiaohuanxiong.com/'))window.open(a.actionUrl,'_blank');};
+      wrap.appendChild(official);
+      btn.onclick=()=>raccoonCaptchaStart(a,btn,tip);
+      return wrap;
+    }
+    async function raccoonCaptchaStart(a,btn,tip){
+      btn.disabled=true;tip.textContent='正在获取验证码…';
+      try{
+        const prep=await checkinRequest('/api/checkin/raccoon-captcha/prepare',{accountId:a.accountId});
+        if(!prep||prep.ok!==true)throw new Error('prepare failed');
+        tip.textContent='今日可领 '+(prep.points||300)+' 积分，拖动滑块完成验证：';
+        await loadAliyunCaptcha();
+        window.AliyunCaptchaConfig={region:'cn',prefix:'hk1r5l'};
+        initAliyunCaptcha({SceneId:'1pkmy0x3',mode:'popup',element:'#raccoon-captcha-'+a.accountId,button:'#raccoon-captcha-trigger-'+a.accountId,language:'zh',slideStyle:{width:320,height:40},
+          success:async function(captchaVerifyParam){
+            tip.textContent='验证通过，正在提交领取…';
+            try{
+              const res=await checkinRequest('/api/checkin/raccoon-captcha/submit',{accountId:a.accountId,captchaParam:captchaVerifyParam});
+              tip.textContent=(res&&res.message)||'已提交，请查询状态确认到账';
+              if(typeof checkinLoad==='function')setTimeout(checkinLoad,800);
+            }catch(e){tip.textContent='提交失败，请重新获取验证码再试';btn.disabled=false;}
+          },
+          fail:function(){tip.textContent='验证未通过，请重新拖动滑块';btn.disabled=false;}
+        });
+        btn.disabled=false;btn.textContent='拖动滑块验证领取';
+      }catch(e){tip.textContent='获取验证码失败，可点「去官方领取」或稍后重试';btn.disabled=false;}
+    }
+    function loadAliyunCaptcha(){
+      if(window.initAliyunCaptcha)return Promise.resolve();
+      return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js';s.onload=resolve;s.onerror=reject;document.head.appendChild(s);});
+    }
     function checkinRow(a,unsupported) {
       const row=checkinText('article','','checkin-row'),avatar=checkinText('div','','checkin-avatar');avatar.appendChild(providerLogoNode(a.provider,a.providerName||a.provider,true));row.appendChild(avatar);
       const box=checkinText('div','','checkin-account');box.appendChild(checkinText('strong',a.name||'账号'));box.appendChild(checkinText('span',(a.providerName||a.provider||'供应商')+(a.provider==='zcode'?' · 赠送仅手动领取':a.provider==='qoder_cn'?' · 手动领取':''),'checkin-provider'));
@@ -15396,6 +15437,7 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
       if(a.verified===true&&['claimed','done','refreshed'].includes(a.outcome)&&Number.isFinite(a.credit)&&a.credit>=0)box.appendChild(checkinText('div',(a.provider==='qoder_cn'?'本轮奖励 ':'今日奖励 ')+a.credit.toLocaleString('zh-CN')+' 积分'+(Number.isFinite(a.streak)&&a.streak>0?' · 连续 '+a.streak+' 天':''),'checkin-credit'));
       if(a.outcome==='available'&&Number.isFinite(a.dailyQuota)&&a.dailyQuota>=0)box.appendChild(checkinText('div','当前每日额度 '+a.dailyQuota.toLocaleString('zh-CN')+' 积分（不是本次新奖励）','checkin-quota'));
       const time=checkinTime(a.at),actionTime=checkinTime(a.actionAt);if(time)box.appendChild(checkinText('div',(actionTime?actionTime+(a.actionAutomatic?' 自动处理':' 手动处理')+' · ':'')+time+' 更新','checkin-time'));
+      if(!unsupported&&a.provider==='raccoon'&&a.outcome==='captcha')box.appendChild(raccoonCaptchaBox(a));
       const operation=checkinData&&checkinData.operation,receipt=operation&&operation.day===checkinData.day&&Array.isArray(operation.results)?operation.results.find(r=>r.provider===a.provider&&r.accountId===a.accountId):null;
       if(receipt)box.appendChild(checkinText('p',receipt.message,'checkin-action'));row.appendChild(box);
       if(!unsupported&&a.provider==='qoder_cn') {
@@ -15405,9 +15447,9 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
         row.appendChild(btn);
       } else if(!unsupported) {
         const needsQuery=['unknown','failed','auth_required','available'].includes(a.outcome)||(['claimed','done','refreshed'].includes(a.outcome)&&a.verified!==true)||(a.provider==='raccoon'&&a.outcome==='captcha');
-        const btn=checkinText('button',(a.provider==='raccoon'&&a.outcome==='captcha')?'去官方领取':needsQuery?(a.outcome==='available'?'查询额度':'查询状态'):a.provider==='loomy'?'刷新额度':a.provider==='zcode'?'领取':['claimed','done','refreshed'].includes(a.outcome)?'已签到':'签到','btn btn-outline');btn.type='button';
+        const btn=checkinText('button',(a.provider==='raccoon'&&a.outcome==='captcha')?'查询状态':needsQuery?(a.outcome==='available'?'查询额度':'查询状态'):a.provider==='loomy'?'刷新额度':a.provider==='zcode'?'领取':['claimed','done','refreshed'].includes(a.outcome)?'已签到':'签到','btn btn-outline');btn.type='button';
         const settled=['claimed','done','refreshed','running','captcha','ineligible'].includes(a.outcome),waiting=['failed','inactive'].includes(a.outcome)&&Number.isFinite(a.nextAt)&&a.nextAt>Date.now();
-        btn.disabled=checkinActionBusy||!!(checkinData&&checkinData.running)||(!needsQuery&&(settled||waiting));btn.onclick=function(){if(a.provider==='raccoon'&&a.outcome==='captcha'&&typeof a.actionUrl==='string'&&a.actionUrl.startsWith('https://xiaohuanxiong.com/')){window.open(a.actionUrl,'_blank');return;}if(needsQuery){checkinConfirm(a.provider,a.accountId);return;}if(a.provider==='zcode'&&!confirm('这是 ZCode 赠送套餐领取，不是普通积分签到；需要验证码时请在官方客户端完成。确认领取？'))return;checkinRun(a.provider,a.accountId);};row.appendChild(btn);
+        btn.disabled=checkinActionBusy||!!(checkinData&&checkinData.running)||(!needsQuery&&(settled||waiting));btn.onclick=function(){if(needsQuery){checkinConfirm(a.provider,a.accountId);return;}if(a.provider==='zcode'&&!confirm('这是 ZCode 赠送套餐领取，不是普通积分签到；需要验证码时请在官方客户端完成。确认领取？'))return;checkinRun(a.provider,a.accountId);};row.appendChild(btn);
       }
       return row;
     }
