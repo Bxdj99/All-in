@@ -197,6 +197,10 @@ public final class CatPawAuth {
         String trace = hex32();
         h.put("Content-Type", "application/json");
         h.put("Cookie", "X-Passport-Token=" + token);
+        // new-agent-sdk conversation protocol also sends the token header and
+        // gray-set routing (catpaw2api agentHeaders); balance already did.
+        h.put("X-Passport-Token", token);
+        h.put("gray-set", "new-agent-sdk");
         h.put("User-Agent", "axios/1.19.0");
         h.put("m-appkey", "com.sankuai.mcopilot.cli");
         h.put("m-debug", "true");

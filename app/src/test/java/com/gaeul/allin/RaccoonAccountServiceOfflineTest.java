@@ -46,20 +46,22 @@ public final class RaccoonAccountServiceOfflineTest {
         // claimable: auto-try desktop grant first, verify bill, then captcha+actionUrl
         m = new Mock().add("{\"data\":{\"items\":[" + old + "]}}")
                 .add("{\"data\":{\"daily_point_claim\":{\"enabled\":true,\"status\":\"claimable\",\"captcha_token\":\"do-not-display\"}}}") 
+                .add("{\"code\":0}")
                 .add("{\"data\":{\"granted\":false}}")
                 .add("{\"data\":{\"items\":[" + old + "]}}");
         r = new RaccoonAccountService(m).checkIn(1794096000000L);
         ok("captcha".equals(r.optString("outcome")) && !r.optBoolean("verified")
                 && "official_daily_claim_required".equals(r.optString("reasonCode")) && !r.has("credit")
                 && r.optString("actionUrl").contains("xiaohuanxiong.com") && !r.toString().contains("do-not-display")
-                && m.calls == 4);
+                && m.calls == 5);
         // claimable + grant lands daily bill -> claimed automatically
         m = new Mock().add("{\"data\":{\"items\":[" + old + "]}}")
                 .add("{\"data\":{\"daily_point_claim\":{\"enabled\":true,\"status\":\"claimable\"}}}") 
+                .add("{\"code\":0}")
                 .add("{\"data\":{\"granted\":true,\"popup\":{\"points\":20}}}")
                 .add("{\"data\":{\"items\":[" + old + "," + fresh + "]}}");
         r = new RaccoonAccountService(m).checkIn(1794096000000L);
-        ok("claimed".equals(r.optString("outcome")) && r.optBoolean("verified") && r.optLong("credit")==20 && m.calls == 4);
+        ok("claimed".equals(r.optString("outcome")) && r.optBoolean("verified") && r.optLong("credit")==20 && m.calls == 5);
         m = new Mock().add("{\"data\":{\"items\":[" + old + "]}}")
                 .add("{\"data\":{\"daily_point_claim\":{\"enabled\":true,\"status\":\"claimed\"}}}")
                 .add("{\"data\":{\"items\":[" + old + "]}}");
@@ -87,6 +89,21 @@ public final class RaccoonAccountServiceOfflineTest {
                 .add("{\"data\":{\"items\":["+old+","+fresh+"]}}");
         r=new RaccoonAccountService(m).claimDailyWithCaptcha("tok-1","verify-param",1794096000000L);
         ok("claimed".equals(r.optString("outcome")) && r.optBoolean("verified") && r.optLong("credit")==20);
+        // prepare already-claimed (1000204) -> done, no slider
+        m=new Mock().add("{\"code\":1000204}");
+        r=new RaccoonAccountService(m).prepareDailyClaim();
+        ok("done".equals(r.optString("outcome")) && r.optBoolean("verified") && !r.has("claimToken"));
+        // claim retry codes -> fresh prepare, not failure
+        for(int code:new int[]{1000202,1000203,1000206,1000207}) {
+            m=new Mock().add("{\"data\":{\"items\":["+old+"]}}").add("{\"code\":"+code+"}");
+            r=new RaccoonAccountService(m).claimDailyWithCaptcha("tok-1","dummy",1794096000000L);
+            ok("captcha".equals(r.optString("outcome")) && "claim_retry_prepare".equals(r.optString("reasonCode")));
+        }
+        // claim processing (1000205) -> unknown, never resubmit
+        m=new Mock().add("{\"data\":{\"items\":["+old+"]}}").add("{\"code\":1000205}")
+                .add("{\"data\":{\"items\":["+old+"]}}");
+        r=new RaccoonAccountService(m).claimDailyWithCaptcha("tok-1","dummy",1794096000000L);
+        ok("unknown".equals(r.optString("outcome")) && "claim_processing".equals(r.optString("reasonCode")));
         System.out.println("RaccoonAccountServiceOfflineTest passed");
     }
 }

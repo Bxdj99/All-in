@@ -746,8 +746,12 @@ public final class DoubaoWorkAuth {
                 new JSONObject().put("status_in", new JSONArray().put(1).put(2).put(3).put(4)).put("with_limit_status", true),
                 factory, baseUrlOverride, req);
         String group = account.optString("campaignGroup", "").trim();
-        if (group.isEmpty()) group = CAMPAIGN_SCENE;
-        JSONObject checkinDetail = settleJson(account, "/alice/ug/campaign/v3/detail/",
+        // No campaign group from /alice/user/launch means this account is not
+        // in a daily-checkin campaign; do not probe the PC group by default.
+        // The v3 detail endpoint is only for pc_incentive_task_mvp_v3; other
+        // groups read /alice/ug/campaign/list/ (doubao-work-gateway).
+        JSONObject checkinDetail = group.isEmpty() ? null : settleJson(account,
+                CAMPAIGN_SCENE.equals(group) ? "/alice/ug/campaign/v3/detail/" : "/alice/ug/campaign/list/",
                 new JSONObject().put("campaign_group_code", group), factory, baseUrlOverride, req);
         return normalizeAllowance(overview, summary, cards, checkinDetail, System.currentTimeMillis());
     }
@@ -904,19 +908,34 @@ public final class DoubaoWorkAuth {
         return out;
     }
 
+    private static void collectCheckinTasks(JSONObject node, java.util.List<JSONObject> out, int depth) {
+        if (node == null || depth > 8 || out.size() > 20) return;
+        for (String key : new String[]{"tasks", "campaigns", "milestones"}) {
+            JSONArray arr = node.optJSONArray(key);
+            if (arr == null) continue;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject t = arr.optJSONObject(i);
+                if (t != null && !t.optString("campaign_code").isEmpty()
+                        && t.optJSONObject("daily_checkin") != null) out.add(t);
+            }
+        }
+        collectCheckinTasks(node.optJSONObject("campaign_group"), out, depth + 1);
+        JSONArray groups = node.optJSONArray("campaign_groups");
+        if (groups != null) for (int i = 0; i < groups.length(); i++)
+            collectCheckinTasks(groups.optJSONObject(i), out, depth + 1);
+    }
+
     static JSONObject parseCheckin(JSONObject detail) {
         if (detail == null) return null;
         JSONObject data = detail.optJSONObject("data");
         if (data == null) data = detail;
-        JSONArray tasks = data.optJSONArray("tasks");
-        if (tasks == null && data.optJSONObject("campaign_group") != null) {
-            tasks = data.optJSONObject("campaign_group").optJSONArray("tasks");
-        }
-        if (tasks == null) return null;
+        // detail nests tasks under campaign_group; list nests them under
+        // tasks/campaigns/milestones and campaign_groups (doubao-work-gateway).
+        java.util.List<JSONObject> found = new ArrayList<>();
+        collectCheckinTasks(data, found, 0);
+        if (found.isEmpty()) return null;
         JSONObject chosen = null;
-        for (int i = 0; i < tasks.length(); i++) {
-            JSONObject t = tasks.optJSONObject(i);
-            if (t == null || t.optString("campaign_code").isEmpty() || t.optJSONObject("daily_checkin") == null) continue;
+        for (JSONObject t : found) {
             if ("daily_signin".equals(t.optString("campaign_code"))) { chosen = t; break; }
             if (chosen == null) chosen = t;
         }
@@ -928,7 +947,9 @@ public final class DoubaoWorkAuth {
                 .put("claimed", daily.optBoolean("checked_in_today", false))
                 .put("streak", daily.optInt("continuous_days", 0))
                 .put("points", reward == null ? 0 : reward.optInt("reward_amount", 0))
-                .put("claimable", chosen.optInt("task_status", 0) == 2);
+                .put("claimable", chosen.optInt("task_status", 0) == 2
+                        || (chosen.optInt("reward_mode", 0) == 2
+                            && (chosen.optInt("task_status", 0) == 1 || chosen.optInt("task_status", 0) == 4)));
     }
 
     private static boolean sectionExhausted(JSONObject section) {

@@ -603,6 +603,11 @@ public class GatewayServer extends NanoHTTPD {
                     connection.setRequestProperty("X-Raccoon-Language", "zh");
                 }
             }
+            // Official web claim sends X-Raccoon-Language on prepare/claim too
+            // (raccoon-checkin / magpie-raccoon in-page fetch headers).
+            if (path.startsWith("/api/web/points/v2/daily-claim")) {
+                connection.setRequestProperty("X-Raccoon-Language", "zh");
+            }
             if(jsonBody!=null){connection.setDoOutput(true);connection.setRequestProperty("Content-Type","application/json");byte[] payload=jsonBody.getBytes(java.nio.charset.StandardCharsets.UTF_8);connection.setFixedLengthStreamingMode(payload.length);try(java.io.OutputStream out=connection.getOutputStream()){out.write(payload);}}
             return readRaccoonHttpResponse(connection,RACCOON_MAX_RESPONSE_BYTES);
         } finally { connection.disconnect(); }
@@ -4204,6 +4209,7 @@ public class GatewayServer extends NanoHTTPD {
                 String id=body.optString("accountId"); if(id.isEmpty()||body.length()!=1)throw new IllegalArgumentException("account required");
                 synchronized(accountOperationLock){JSONObject fresh=ensureRaccoonToken(id,null,0);if(fresh==null)throw new IOException("account unavailable");
                 JSONObject prep=raccoonApi(id,storedAccess(fresh)).prepareDailyClaim();
+                if("done".equals(prep.optString("outcome")))return jsonResponse(prep.put("ok",true));
                 raccoonClaimTokens.put(id,new Object[]{prep.optString("claimToken"),System.currentTimeMillis()+300000L});
                 return jsonResponse(new JSONObject().put("ok",true).put("points",prep.optLong("points",300)).put("businessDate",prep.optString("businessDate","")));}
             }

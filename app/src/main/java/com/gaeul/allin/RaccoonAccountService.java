@@ -277,7 +277,18 @@ public final class RaccoonAccountService {
     }
     /** Step 1 of manual captcha claim: official prepare returns a one-time claim_token. */
     public JSONObject prepareDailyClaim() throws IOException {
-        JSONObject data = get("POST", "/api/web/points/v2/daily-claim/prepare", false);
+        // prepare itself reports 1000204 when today is already claimed
+        // (Bring5/raccoon-checkin, 5115qwq/magpie-raccoon); surface that as
+        // done instead of a generic prepare failure with no slider.
+        JSONObject raw = transport.request("POST", "/api/web/points/v2/daily-claim/prepare", false);
+        if (raw == null) throw new Failure("Raccoon response missing", false);
+        long prepareCode = raw.optLong("code", -1);
+        if (prepareCode == 1000204) return new JSONObject().put("outcome", "done").put("verified", true)
+                .put("message", "官方提示今日每日积分已领取");
+        if (prepareCode != 0 && raw.has("code"))
+            throw new Failure("Raccoon API error " + prepareCode, prepareCode == 200001 || prepareCode == 200003);
+        JSONObject data = raw.optJSONObject("data");
+        if (data == null) data = raw;
         String token = data.optString("claim_token", "");
         if (token.isEmpty()) throw new Failure("Raccoon claim_token missing", false);
         JSONObject out = new JSONObject().put("claimToken", token);
@@ -300,7 +311,13 @@ public final class RaccoonAccountService {
         long code = raw.optLong("code", -1);
         if (code == 1000201) return known.put("outcome", "captcha").put("reasonCode", "captcha_invalid")
                 .put("message", "验证码未通过，请重新拖动滑块再提交。");
-        if (code != 0 && code != 1000204) throw new Failure("Raccoon API error " + code, code == 200001 || code == 200003);
+        // Claim-code table from public gateways (raccoon-checkin lib/api.mjs):
+        // 1000202 captcha unavailable, 1000203/1000207 claim_token expired,
+        // 1000206 claim failed: all need a fresh prepare + slider, not a 503.
+        if (code == 1000202 || code == 1000203 || code == 1000206 || code == 1000207)
+            return known.put("outcome", "captcha").put("reasonCode", "claim_retry_prepare")
+                    .put("message", "本次领取未完成（官方码 " + code + "），请重新获取验证码再拖动滑块。");
+        if (code != 0 && code != 1000204 && code != 1000205) throw new Failure("Raccoon API error " + code, code == 200001 || code == 200003);
         CheckinEvidence.confirm();
         Bills after; try { after = readBills(); } catch (IOException e) { return CheckinEvidence.failure(e); }
         long added = after.today(nowMillis, before.items.keySet());
@@ -310,6 +327,9 @@ public final class RaccoonAccountService {
         if (result.optBoolean("verified")) return result;
         if (code == 1000204) return result.put("outcome", "done").put("verified", true)
                 .put("message", "官方提示今日每日积分已领取");
+        // 1000205 = claim still processing upstream; never resubmit today.
+        if (code == 1000205) return result.put("outcome", "unknown").put("reasonCode", "claim_processing")
+                .put("message", "每日积分领取处理中，请稍后查询状态，不要重复提交。");
         return result.put("reasonCode", "claim_not_confirmed")
                 .put("message", "验证码已提交，但账单还没有可核验的今日奖励。可稍后查询状态。");
     }

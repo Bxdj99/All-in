@@ -15413,7 +15413,8 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
         await loadAliyunCaptcha();
         if(typeof initAliyunCaptcha!=='function')throw new Error('captcha sdk unavailable');
         btn.style.display='none';
-        initAliyunCaptcha({SceneId:'1pkmy0x3',mode:'embed',element:'#raccoon-captcha-'+a.accountId,language:'zh',slideStyle:{width:320,height:40},
+        try{if(window.__raccoonCaptchaInstance&&window.__raccoonCaptchaInstance.destroyCaptcha)window.__raccoonCaptchaInstance.destroyCaptcha();}catch(e){}
+        initAliyunCaptcha({SceneId:'1pkmy0x3',mode:'embed',element:'#raccoon-captcha-'+a.accountId,language:'cn',slideStyle:{width:320,height:40},getInstance:function(instance){window.__raccoonCaptchaInstance=instance;},
           success:async function(captchaVerifyParam){
             tip.textContent='验证通过，正在提交领取…';
             try{
