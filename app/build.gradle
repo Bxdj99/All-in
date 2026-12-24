@@ -297,6 +297,7 @@ def offlineTestMains = [
         'com.gaeul.allin.OutboundLimiterOfflineTest',
         'com.gaeul.allin.RequestCoordinationOfflineTest',
         'com.gaeul.allin.PatiencePolicyOfflineTest',
+        'com.gaeul.allin.RaccoonRateLimitTimeoutOfflineTest',
         'com.gaeul.allin.ToolCallContractOfflineTest',
         'com.gaeul.allin.ToolContractStrictOfflineTest',
         'com.gaeul.allin.RequestDiagnosticsOfflineTest',
