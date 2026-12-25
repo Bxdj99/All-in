@@ -15394,11 +15394,27 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
     // Raccoon daily-points captcha entry: user drags the official Aliyun slider
     // in-panel; claim_token stays server-side, only captchaVerifyParam is submitted.
     let raccoonCaptchaAccount='';
+    function raccoonCaptchaClose(){
+      try{if(window.__raccoonCaptchaInstance&&window.__raccoonCaptchaInstance.destroyCaptcha)window.__raccoonCaptchaInstance.destroyCaptcha();}catch(e){}
+      window.__raccoonCaptchaInstance=null;window.__raccoonCaptchaActive=false;
+      const ov=document.getElementById('raccoon-captcha-overlay');if(ov)ov.remove();
+    }
+    function raccoonCaptchaReset(a,btn,tip,message){
+      raccoonCaptchaClose();
+      btn.dataset.captchaState='idle';btn.disabled=false;btn.textContent='填验证码领取';
+      btn.onclick=()=>raccoonCaptchaStart(a,btn,tip);
+      if(message)tip.textContent=message;
+    }
+    function raccoonCaptchaFit(host){
+      if(!host||!host.clientWidth)return;
+      const child=host.firstElementChild;if(!child)return;
+      const w=Math.max(child.scrollWidth||0,child.offsetWidth||0);
+      if(w>host.clientWidth+1){const s=host.clientWidth/w;child.style.transformOrigin='0 0';child.style.transform='scale('+s+')';host.style.height=Math.ceil((child.offsetHeight||40)*s)+'px';}
+    }
     function raccoonCaptchaBox(a){
-      const wrap=checkinText('div','','checkin-captcha');wrap.style.cssText='margin-top:10px;display:grid;gap:8px';
-      const tip=checkinText('p','点下面按钮获取验证码，再点「开始人机验证」完成验证后自动提交领取（无痕通过则不弹滑块，需滑块时会弹出）。','checkin-result');wrap.appendChild(tip);
-      const el=document.createElement('div');el.id='raccoon-captcha-'+a.accountId;wrap.appendChild(el);
-      const btn=checkinText('button','填验证码领取','btn btn-outline');btn.type='button';btn.id='raccoon-captcha-trigger-'+a.accountId;wrap.appendChild(btn);
+      const wrap=checkinText('div','','checkin-captcha');wrap.style.cssText='margin-top:10px;display:grid;gap:8px;min-width:0;max-width:100%';
+      const tip=checkinText('p','点下面按钮打开全屏验证页，完成人机验证后自动提交领取（无痕通过则不弹滑块，需滑块时完整显示可拖）。','checkin-result');wrap.appendChild(tip);
+      const btn=checkinText('button','填验证码领取','btn btn-outline');btn.type='button';btn.dataset.captchaState='idle';btn.style.cssText='width:100%;box-sizing:border-box';wrap.appendChild(btn);
       const official=checkinText('button','去官方领取','btn');official.type='button';official.style.cssText='background:transparent;border:0;color:var(--primary);font-size:11px;text-align:left;padding:0';
       official.onclick=()=>{if(typeof a.actionUrl==='string'&&a.actionUrl.startsWith('https://xiaohuanxiong.com/'))window.open(a.actionUrl,'_blank');};
       wrap.appendChild(official);
@@ -15406,37 +15422,44 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
       return wrap;
     }
     async function raccoonCaptchaStart(a,btn,tip){
-      btn.disabled=true;tip.textContent='正在获取验证码…';
+      if(btn.dataset.captchaState&&btn.dataset.captchaState!=='idle')return;
+      btn.dataset.captchaState='busy';btn.disabled=true;tip.textContent='正在获取验证码…';
       try{
         await loadAliyunCaptcha();
         const prep=await checkinRequest('/api/checkin/raccoon-captcha/prepare',{accountId:a.accountId});
         if(!prep||prep.ok!==true)throw new Error('prepare failed');
-        if(prep.outcome==='done'){tip.textContent='今日积分已领取';btn.disabled=false;if(typeof checkinLoad==='function')setTimeout(checkinLoad,800);return;}
-        window.__raccoonCaptchaActive=true;
-        // Traceless-first scene: embed init renders nothing until the bound
-        // button is tapped; tapping it runs invisible verification and only
-        // shows the slider if that fails. Hiding/never tapping the button
-        // (previous code) left an empty box forever (device-verified).
-        tip.textContent='今日可领 '+(prep.points||300)+' 积分，正在初始化验证码…';
-        btn.onclick=null;btn.disabled=true;btn.textContent='初始化中…';
-        try{if(window.__raccoonCaptchaInstance&&window.__raccoonCaptchaInstance.destroyCaptcha)window.__raccoonCaptchaInstance.destroyCaptcha();}catch(e){}
-        // Official embed API: button + captchaVerifyCallback returning
-        // {captchaResult,bizResult}; success/fail are not init options.
-        window.initAliyunCaptcha({SceneId:'1pkmy0x3',mode:'embed',element:'#raccoon-captcha-'+a.accountId,button:'#raccoon-captcha-trigger-'+a.accountId,language:'cn',slideStyle:{width:320,height:40},immediate:true,
-          getInstance:function(instance){window.__raccoonCaptchaInstance=instance;btn.disabled=false;btn.textContent='开始人机验证';tip.textContent='今日可领 '+(prep.points||300)+' 积分，点「开始人机验证」完成验证后自动提交领取：';},
+        if(prep.outcome==='done'){btn.dataset.captchaState='idle';btn.disabled=false;tip.textContent='今日积分已领取';setTimeout(checkinLoad,800);return;}
+        raccoonCaptchaClose();window.__raccoonCaptchaActive=true;
+        // Independent fullscreen captcha page: slider gets full screen width
+        // instead of the ~270px card column where fixed 320px overflowed.
+        const ov=document.createElement('div');ov.id='raccoon-captcha-overlay';
+        ov.style.cssText='position:fixed;inset:0;z-index:99999;background:var(--bg,#fff);display:flex;flex-direction:column;padding:20px 16px;box-sizing:border-box;overflow:auto';
+        const title=checkinText('h3','小浣熊每日积分验证','');title.style.cssText='margin:8px 0;font-size:18px';ov.appendChild(title);
+        const mtip=checkinText('p','今日可领 '+(prep.points||300)+' 积分。点「开始人机验证」，无痕通过自动领取；出现滑块时按住拖到最右边。','checkin-result');ov.appendChild(mtip);
+        const host=document.createElement('div');host.id='raccoon-captcha-host';host.style.cssText='width:100%;max-width:100%;min-width:0;overflow:hidden;margin:18px 0';ov.appendChild(host);
+        const vbtn=checkinText('button','初始化中…','btn btn-outline');vbtn.type='button';vbtn.id='raccoon-captcha-verify';vbtn.disabled=true;vbtn.style.cssText='width:100%;box-sizing:border-box;min-height:48px';ov.appendChild(vbtn);
+        const close=checkinText('button','关闭','btn');close.type='button';close.style.cssText='width:100%;box-sizing:border-box;min-height:44px;margin-top:12px;background:transparent;border:0;color:var(--primary)';
+        close.onclick=()=>raccoonCaptchaReset(a,btn,tip,'已关闭验证，可重新点「填验证码领取」');ov.appendChild(close);
+        document.body.appendChild(ov);
+        const avail=host.clientWidth||Math.min(window.innerWidth-32,360);
+        const slideW=Math.max(220,Math.min(320,Math.floor(avail)));
+        if(window.MutationObserver){const mo=new MutationObserver(()=>raccoonCaptchaFit(host));mo.observe(host,{childList:true,subtree:true,attributes:true});setTimeout(()=>mo.disconnect(),120000);}
+        let phase='init';
+        window.initAliyunCaptcha({SceneId:'1pkmy0x3',mode:'embed',element:'#raccoon-captcha-host',button:'#raccoon-captcha-verify',language:'cn',slideStyle:{width:slideW,height:40},immediate:true,
+          getInstance:function(instance){if(phase!=='init')return;phase='ready';window.__raccoonCaptchaInstance=instance;vbtn.disabled=false;vbtn.textContent='开始人机验证';raccoonCaptchaFit(host);},
           captchaVerifyCallback:async function(captchaVerifyParam){
-            tip.textContent='验证通过，正在提交领取…';
+            if(phase==='verifying'||phase==='done')return {captchaResult:true,bizResult:true};phase='verifying';vbtn.disabled=true;mtip.textContent='验证通过，正在提交领取…';
             try{
               const res=await checkinRequest('/api/checkin/raccoon-captcha/submit',{accountId:a.accountId,captchaParam:captchaVerifyParam});
-              tip.textContent=(res&&res.message)||'已提交，请查询状态确认到账';
-              if(typeof checkinLoad==='function')setTimeout(checkinLoad,800);
+              if(res&&res.ok){phase='done';mtip.textContent=(res.message)||'领取成功';tip.textContent=(res.message)||'领取成功，请查询状态确认到账';setTimeout(()=>{raccoonCaptchaReset(a,btn,tip,tip.textContent);checkinLoad();},1200);}
+              else mtip.textContent='提交未成功，请关闭后重新获取验证码再试';
               return {captchaResult:true,bizResult:!!(res&&res.ok)};
-            }catch(e){tip.textContent='提交失败，请重新获取验证码再试';btn.disabled=false;btn.textContent='填验证码领取';btn.onclick=()=>raccoonCaptchaStart(a,btn,tip);return {captchaResult:false,bizResult:false};}
+            }catch(e){mtip.textContent='提交失败，请关闭后重新获取验证码再试';return {captchaResult:false,bizResult:false};}
           },
-          onError:function(e){window.__raccoonCaptchaActive=false;tip.textContent='验证码初始化失败（'+((e&&(e.code||e.message))||'未知')+'），可点「去官方领取」或稍后重试';btn.disabled=false;btn.textContent='填验证码领取';btn.onclick=()=>raccoonCaptchaStart(a,btn,tip);},
-          onBizResultCallback:function(bizResult){window.__raccoonCaptchaActive=false;if(bizResult!==true){tip.textContent='验证未通过，请重新获取验证码再试';btn.disabled=false;btn.textContent='填验证码领取';btn.onclick=()=>raccoonCaptchaStart(a,btn,tip);}}
+          onError:function(e){mtip.textContent='验证码初始化失败（'+((e&&(e.code||e.message))||'未知')+'），请关闭后重试或去官方领取';vbtn.disabled=true;},
+          onBizResultCallback:function(bizResult){if(bizResult!==true){phase='failed';mtip.textContent='验证未通过，请关闭后重新点「填验证码领取」再试';vbtn.disabled=true;}}
         });
-      }catch(e){tip.textContent='获取验证码失败（'+(e&&e.message?e.message:'未知')+'），可点「去官方领取」或稍后重试';btn.disabled=false;btn.style.display='';}
+      }catch(e){raccoonCaptchaReset(a,btn,tip,'获取验证码失败（'+(e&&e.message?e.message:'未知')+'），可点「去官方领取」或稍后重试');}
     }
     function loadAliyunCaptcha(){
       // SDK is preloaded in <head> with AliyunCaptchaConfig before it (official
@@ -15508,6 +15531,7 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
       try {const r=await fetch(API_BASE+path,{cache:'no-store',method:body===undefined?'GET':'POST',headers:body===undefined?undefined:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:c.signal});const d=await r.json();if(!r.ok||!d||d.ok!==true)throw Error('签到中心请求未完成');return d;}finally{clearTimeout(timer);}
     }
     async function checkinLoad() {
+      if(window.__raccoonCaptchaActive)return;
       const rev=++checkinRevision;
       try {
         const data = await checkinRequest('/api/checkin/status');
