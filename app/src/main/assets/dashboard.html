@@ -15427,6 +15427,7 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
               return {captchaResult:true,bizResult:!!(res&&res.ok)};
             }catch(e){tip.textContent='提交失败，请重新获取验证码再试';btn.disabled=false;btn.style.display='';return {captchaResult:false,bizResult:false};}
           },
+          onError:function(e){tip.textContent='验证码初始化失败（'+((e&&(e.code||e.message))||'未知')+'），可点「去官方领取」或稍后重试';btn.disabled=false;btn.style.display='';},
           onBizResultCallback:function(bizResult){if(bizResult!==true){tip.textContent='验证未通过，请重新拖动滑块';btn.disabled=false;btn.style.display='';}}
         });
       }catch(e){tip.textContent='获取验证码失败（'+(e&&e.message?e.message:'未知')+'），可点「去官方领取」或稍后重试';btn.disabled=false;btn.style.display='';}

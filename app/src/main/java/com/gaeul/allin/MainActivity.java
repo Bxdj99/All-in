@@ -303,7 +303,7 @@ public class MainActivity extends Activity {
                         Log.w("Magpie", "Local panel theme bootstrap unavailable", failure);
                     }
                 }
-                if (isTrustedPanelResource(url)) return null;
+                if (isTrustedPanelResource(url) || isAliyunCaptchaResource(url)) return null;
                 return new android.webkit.WebResourceResponse("text/plain", "UTF-8", new java.io.ByteArrayInputStream(new byte[0]));
             }
 
@@ -563,6 +563,37 @@ public class MainActivity extends Activity {
      * 原来 addJavascriptInterface 之后没有任何判断，面板里任何一处 innerHTML 拼接（账号昵称、
      * 模型名、用户自己填的 baseUrl）被注入就能调 requestAsync 改配置、导凭据。
      */
+    /**
+     * Aliyun Captcha 2.0 subresources for the Raccoon daily-points slider.
+     * The panel WebView blocks every non-panel resource by default, which
+     * silently emptied the official SDK script (initAliyunCaptcha never
+     * defined -> "captcha sdk unavailable"). Allow only the official
+     * captcha resource/API hosts as subresources; this does NOT grant
+     * bridge access (bridgeAllowed still requires the local dashboard).
+     */
+    private static boolean isAliyunCaptchaResource(String url) {
+        if (url == null) return false;
+        try {
+            Uri u = Uri.parse(url);
+            if (!"https".equals(u.getScheme()) || u.getUserInfo() != null) return false;
+            String host = u.getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(java.util.Locale.ROOT);
+            return host.equals("o.alicdn.com") || host.equals("g.alicdn.com")
+                    || host.equals("x.alicdn.com")
+                    || host.equals("static-captcha.aliyuncs.com")
+                    || host.equals("static-captcha-sgp.aliyuncs.com")
+                    || host.endsWith(".captcha-open.aliyuncs.com")
+                    || host.endsWith(".captcha-open-b.aliyuncs.com")
+                    || host.endsWith(".captcha-open-dual.aliyuncs.com")
+                    || host.endsWith(".captcha-open-southeast.aliyuncs.com")
+                    || host.endsWith(".captcha-open-ga-web.aliyuncs.com")
+                    || host.startsWith("upload.captcha-open")
+                    || host.startsWith("cloudauth-device")
+                    || host.endsWith(".device.saf.aliyuncs.com");
+        } catch (Exception invalid) { return false; }
+    }
+
     private static boolean isTrustedPanelResource(String url) {
         if(url==null)return false;
         try {
