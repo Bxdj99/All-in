@@ -15408,9 +15408,11 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
     async function raccoonCaptchaStart(a,btn,tip){
       btn.disabled=true;tip.textContent='正在获取验证码…';
       try{
+        await loadAliyunCaptcha();
         const prep=await checkinRequest('/api/checkin/raccoon-captcha/prepare',{accountId:a.accountId});
         if(!prep||prep.ok!==true)throw new Error('prepare failed');
-        await loadAliyunCaptcha();
+        if(prep.outcome==='done'){tip.textContent='今日积分已领取';btn.disabled=false;if(typeof checkinLoad==='function')setTimeout(checkinLoad,800);return;}
+        window.__raccoonCaptchaActive=true;
         tip.textContent='今日可领 '+(prep.points||300)+' 积分，拖动滑块完成验证：';
         btn.style.display='none';
         try{if(window.__raccoonCaptchaInstance&&window.__raccoonCaptchaInstance.destroyCaptcha)window.__raccoonCaptchaInstance.destroyCaptcha();}catch(e){}
@@ -15427,8 +15429,8 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
               return {captchaResult:true,bizResult:!!(res&&res.ok)};
             }catch(e){tip.textContent='提交失败，请重新获取验证码再试';btn.disabled=false;btn.style.display='';return {captchaResult:false,bizResult:false};}
           },
-          onError:function(e){tip.textContent='验证码初始化失败（'+((e&&(e.code||e.message))||'未知')+'），可点「去官方领取」或稍后重试';btn.disabled=false;btn.style.display='';},
-          onBizResultCallback:function(bizResult){if(bizResult!==true){tip.textContent='验证未通过，请重新拖动滑块';btn.disabled=false;btn.style.display='';}}
+          onError:function(e){window.__raccoonCaptchaActive=false;tip.textContent='验证码初始化失败（'+((e&&(e.code||e.message))||'未知')+'），可点「去官方领取」或稍后重试';btn.disabled=false;btn.style.display='';},
+          onBizResultCallback:function(bizResult){window.__raccoonCaptchaActive=false;if(bizResult!==true){tip.textContent='验证未通过，请重新拖动滑块';btn.disabled=false;btn.style.display='';}}
         });
       }catch(e){tip.textContent='获取验证码失败（'+(e&&e.message?e.message:'未知')+'），可点「去官方领取」或稍后重试';btn.disabled=false;btn.style.display='';}
     }
@@ -15543,7 +15545,7 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
       finally{checkinActionBusy=false;if(checkinData)checkinRender(checkinData);}
     }
     window.addEventListener('load',checkinLoad);
-    setInterval(function(){if(checkinVisible()&&!document.hidden&&!checkinActionBusy)checkinLoad();},30000);
+    setInterval(function(){if(checkinVisible()&&!document.hidden&&!checkinActionBusy&&!window.__raccoonCaptchaActive)checkinLoad();},30000);
 
     let gatewayAdvancedScroll = 0;
     function showGatewayAdvanced(open, skipMotion) {
