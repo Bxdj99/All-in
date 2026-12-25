@@ -15396,7 +15396,7 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
     let raccoonCaptchaAccount='';
     function raccoonCaptchaBox(a){
       const wrap=checkinText('div','','checkin-captcha');wrap.style.cssText='margin-top:10px;display:grid;gap:8px';
-      const tip=checkinText('p','点下面按钮获取验证码，拖动滑块完成验证后自动提交领取。','checkin-result');wrap.appendChild(tip);
+      const tip=checkinText('p','点下面按钮获取验证码，再点「开始人机验证」完成验证后自动提交领取（无痕通过则不弹滑块，需滑块时会弹出）。','checkin-result');wrap.appendChild(tip);
       const el=document.createElement('div');el.id='raccoon-captcha-'+a.accountId;wrap.appendChild(el);
       const btn=checkinText('button','填验证码领取','btn btn-outline');btn.type='button';btn.id='raccoon-captcha-trigger-'+a.accountId;wrap.appendChild(btn);
       const official=checkinText('button','去官方领取','btn');official.type='button';official.style.cssText='background:transparent;border:0;color:var(--primary);font-size:11px;text-align:left;padding:0';
@@ -15413,13 +15413,17 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
         if(!prep||prep.ok!==true)throw new Error('prepare failed');
         if(prep.outcome==='done'){tip.textContent='今日积分已领取';btn.disabled=false;if(typeof checkinLoad==='function')setTimeout(checkinLoad,800);return;}
         window.__raccoonCaptchaActive=true;
-        tip.textContent='今日可领 '+(prep.points||300)+' 积分，拖动滑块完成验证：';
-        btn.style.display='none';
+        // Traceless-first scene: embed init renders nothing until the bound
+        // button is tapped; tapping it runs invisible verification and only
+        // shows the slider if that fails. Hiding/never tapping the button
+        // (previous code) left an empty box forever (device-verified).
+        tip.textContent='今日可领 '+(prep.points||300)+' 积分，正在初始化验证码…';
+        btn.onclick=null;btn.disabled=true;btn.textContent='初始化中…';
         try{if(window.__raccoonCaptchaInstance&&window.__raccoonCaptchaInstance.destroyCaptcha)window.__raccoonCaptchaInstance.destroyCaptcha();}catch(e){}
         // Official embed API: button + captchaVerifyCallback returning
         // {captchaResult,bizResult}; success/fail are not init options.
         window.initAliyunCaptcha({SceneId:'1pkmy0x3',mode:'embed',element:'#raccoon-captcha-'+a.accountId,button:'#raccoon-captcha-trigger-'+a.accountId,language:'cn',slideStyle:{width:320,height:40},immediate:true,
-          getInstance:function(instance){window.__raccoonCaptchaInstance=instance;},
+          getInstance:function(instance){window.__raccoonCaptchaInstance=instance;btn.disabled=false;btn.textContent='开始人机验证';tip.textContent='今日可领 '+(prep.points||300)+' 积分，点「开始人机验证」完成验证后自动提交领取：';},
           captchaVerifyCallback:async function(captchaVerifyParam){
             tip.textContent='验证通过，正在提交领取…';
             try{
@@ -15427,10 +15431,10 @@ html[data-theme="dark"] .perm-scanning .perm-item::after {
               tip.textContent=(res&&res.message)||'已提交，请查询状态确认到账';
               if(typeof checkinLoad==='function')setTimeout(checkinLoad,800);
               return {captchaResult:true,bizResult:!!(res&&res.ok)};
-            }catch(e){tip.textContent='提交失败，请重新获取验证码再试';btn.disabled=false;btn.style.display='';return {captchaResult:false,bizResult:false};}
+            }catch(e){tip.textContent='提交失败，请重新获取验证码再试';btn.disabled=false;btn.textContent='填验证码领取';btn.onclick=()=>raccoonCaptchaStart(a,btn,tip);return {captchaResult:false,bizResult:false};}
           },
-          onError:function(e){window.__raccoonCaptchaActive=false;tip.textContent='验证码初始化失败（'+((e&&(e.code||e.message))||'未知')+'），可点「去官方领取」或稍后重试';btn.disabled=false;btn.style.display='';},
-          onBizResultCallback:function(bizResult){window.__raccoonCaptchaActive=false;if(bizResult!==true){tip.textContent='验证未通过，请重新拖动滑块';btn.disabled=false;btn.style.display='';}}
+          onError:function(e){window.__raccoonCaptchaActive=false;tip.textContent='验证码初始化失败（'+((e&&(e.code||e.message))||'未知')+'），可点「去官方领取」或稍后重试';btn.disabled=false;btn.textContent='填验证码领取';btn.onclick=()=>raccoonCaptchaStart(a,btn,tip);},
+          onBizResultCallback:function(bizResult){window.__raccoonCaptchaActive=false;if(bizResult!==true){tip.textContent='验证未通过，请重新获取验证码再试';btn.disabled=false;btn.textContent='填验证码领取';btn.onclick=()=>raccoonCaptchaStart(a,btn,tip);}}
         });
       }catch(e){tip.textContent='获取验证码失败（'+(e&&e.message?e.message:'未知')+'），可点「去官方领取」或稍后重试';btn.disabled=false;btn.style.display='';}
     }
